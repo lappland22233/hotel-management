@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+*.local
+*.tsbuildinfo
+.DS_Store
+
+# 本地环境变量与数据库文件不入库
+.env
+.env.*
+!.env.example
+apps/api/data/
+*.sqlite
+*.sqlite-journal
+cookies.txt

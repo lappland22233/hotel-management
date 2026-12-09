@@ -89,6 +89,24 @@ apps/
 - 数据库结构演进通过 `apps/api/migrations/` 中按序执行的迁移记录。在本地验证空库初始化和已有数据升级。演示账号与住客数据使用独立的测试数据，凭据仅通过运行环境注入。
 - 后端默认开发端口为 3000，读取 `PORT`、`HOTEL_TIME_ZONE` 及数据库连接配置。管理后台组在 `apps/api/.env.example` 记录实际配置项，在后端实现就绪后提供安装、迁移、启动及测试命令。
 
+### 后端运行
+
+```bash
+cd apps/api
+npm ci
+cp .env.example .env   # 按需修改 PORT、数据库路径与演示账号密码
+npm run migrate        # 按序执行 migrations 下尚未应用的迁移
+npm run seed           # 写入房型、房间与五个角色的演示账号
+npm run dev            # 监听 127.0.0.1:3000，启动时自动补齐迁移
+npm run type-check
+npm test
+```
+
+- 仅依赖 Node 24 内置的 `node:sqlite`，无需安装数据库服务。数据文件默认位于 `apps/api/data/hotel.sqlite`，已加入 `.gitignore`。
+- 演示账号按角色各一个（经理、前台、保洁、客房服务员、运维管理员），账号与密码来自 `.env` 的 `SEED_*` 变量；真实环境须替换示例值。
+- 后端按 `docs/roles-and-permissions.md` 的权限矩阵逐请求校验。角色枚举为 `housekeeping`、`room_attendant`、`front_desk`、`manager`、`ops_admin`，其中 `ops_admin` 为兜底权限。
+- 开发代理会保留浏览器的 `Origin`，与后端 `Host` 不同源。因此本地需在 `apps/api/.env` 配置 `TRUSTED_ORIGINS=http://localhost:5173`；生产同源部署保持为空。
+
 ## 本地联调与交付
 
 - 前端配置以 `apps/web/.env.example` 为模板。联调使用同源 `/api/v1`，Vite 开发代理默认指向 `http://127.0.0.1:3000`。门户可通过 `VITE_PORTAL_DATA_SOURCE=mock` 使用契约一致的模拟数据，联调时设为 `api`。`VITE_*` 会进入浏览器产物，只放公开配置。
