@@ -3,13 +3,20 @@
  * 员工登录页。
  * 字段标签、密码显隐、Enter 提交、提交中禁用、凭据错误与 429 等待提示、
  * 会话恢复失败（网络不可用）提示与重试。
+ * 同一失败原因只保留一处主提示：会话恢复失败只用黄色警示卡，提交失败只用红色错误条。
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 
-import { ApiError, ErrorCode, toApiError } from '@/shared/api-client'
+import { toApiError } from '@/shared/api-client'
+import {
+  NETWORK_UNAVAILABLE_MESSAGE,
+  RESTORE_FAILED_MESSAGE,
+  describeLoginError,
+  isRateLimited,
+} from '../login-error'
 import { login, restoreSession, useSession } from '../session'
 import { safeRedirectPath } from '@/router/guard'
 
@@ -31,6 +38,11 @@ let countdownTimer: ReturnType<typeof setInterval> | null = null
 /** 会话恢复失败原因：网络不可用 */
 const restoreUnavailable = computed(() => route.query.reason === 'unavailable')
 const restoreFailed = computed(() => restoreUnavailable.value || session.status === 'error')
+
+/** 警示卡文案：区分「连不上服务」与「读到了失败响应」，两种都给重试入口 */
+const restoreNotice = computed(() =>
+  restoreUnavailable.value ? NETWORK_UNAVAILABLE_MESSAGE : RESTORE_FAILED_MESSAGE,
+)
 
 const rules: FormRules = {
   username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
@@ -89,17 +101,6 @@ function stopCountdown(): void {
 
 onBeforeUnmount(stopCountdown)
 
-function describeError(error: ApiError): string {
-  if (error.code === ErrorCode.INVALID_CREDENTIALS || error.status === 401) {
-    return '账号或密码错误'
-  }
-  if (error.code === ErrorCode.RATE_LIMITED || error.status === 429) {
-    startCountdown(error.retryAfterSeconds)
-    return rateLimitHint.value
-  }
-  return error.message || '登录失败，请稍后重试'
-}
-
 async function submit(): Promise<void> {
   if (submitting.value || (retryAfter.value ?? 0) > 0) {
     return
@@ -122,17 +123,22 @@ async function submit(): Promise<void> {
     ElMessage.success('登录成功')
     await router.replace(nextPath.value)
   } catch (error) {
-    // 429 的文案由 startCountdown 接管倒计时
-    const message = describeError(toApiError(error))
-    if ((retryAfter.value ?? 0) === 0) {
-      errorMessage.value = message
+    const apiError = toApiError(error)
+    // 429 的文案由 startCountdown 接管倒计时，其余原因用可指导操作的统一文案
+    if (isRateLimited(apiError)) {
+      startCountdown(apiError.retryAfterSeconds)
+    } else {
+      errorMessage.value = describeLoginError(apiError)
     }
   } finally {
     submitting.value = false
   }
 }
 
-/** 会话恢复失败后允许用户重试 */
+/**
+ * 会话恢复失败后允许用户重试。
+ * 失败时只让警示卡随会话状态更新，不再叠加全局 toast，避免同一原因重复提示。
+ */
 async function retryRestore(): Promise<void> {
   if (restoring.value) {
     return
@@ -140,11 +146,8 @@ async function retryRestore(): Promise<void> {
   restoring.value = true
   try {
     await restoreSession()
-    const status = useSession().status
-    if (status === 'authenticated') {
+    if (useSession().status === 'authenticated') {
       await router.replace(nextPath.value)
-    } else if (status === 'error') {
-      ElMessage.error('仍无法连接服务，请稍后重试')
     }
   } finally {
     restoring.value = false
@@ -162,13 +165,12 @@ async function retryRestore(): Promise<void> {
 
       <ElAlert
         v-if="restoreFailed"
-        class="login-card__alert"
+        class="login-card__alert login-card__restore"
         type="warning"
         :closable="false"
         show-icon
-        title="无法读取登录状态"
+        :title="restoreNotice"
       >
-        <p>当前网络不可用或服务未响应，会话状态未知。</p>
         <ElButton
           class="login-card__retry"
           size="small"
@@ -183,7 +185,7 @@ async function retryRestore(): Promise<void> {
 
       <ElAlert
         v-if="errorMessage"
-        class="login-card__alert"
+        class="login-card__alert login-card__submit-error"
         type="error"
         :closable="false"
         show-icon
