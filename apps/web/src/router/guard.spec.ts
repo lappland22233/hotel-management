@@ -1,6 +1,7 @@
 /**
  * 路由守卫逻辑测试。
- * 覆盖未登录跳转 `/login`、非 `/admin` 的 next 被丢弃、会话恢复网络失败带 reason。
+ * 覆盖未登录跳转 `/login`、非 `/admin` 的 next 被丢弃、
+ * 以及会话恢复失败时按原因（网络不可用 / 服务端故障）带上不同的 reason。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -55,6 +56,13 @@ describe('loginLocation', () => {
       query: { next: '/admin', reason: 'unavailable' },
     })
   })
+
+  it('服务端故障时附带 reason=server', () => {
+    expect(loginLocation('/admin/reservations', 'server')).toEqual({
+      path: '/login',
+      query: { next: '/admin/reservations', reason: 'server' },
+    })
+  })
 })
 
 describe('resolveAccess', () => {
@@ -73,11 +81,20 @@ describe('resolveAccess', () => {
     })
   })
 
-  it('会话恢复失败时要求重新登录并标记原因', () => {
-    expect(resolveAccess({ meta: required }, { status: 'error' })).toEqual({
+  it('会话恢复网络失败时要求重新登录并标记原因 unavailable', () => {
+    expect(resolveAccess({ meta: required }, { status: 'error', errorKind: 'network' })).toEqual({
       allow: false,
       kind: 'login',
       reason: 'unavailable',
+    })
+  })
+
+  it('会话恢复遇到服务端 5xx 时标记 reason=server', () => {
+    // 拿到响应但服务端失败：不能提示「无法连接服务」，否则用户会去排查网络
+    expect(resolveAccess({ meta: required }, { status: 'error', errorKind: 'server' })).toEqual({
+      allow: false,
+      kind: 'login',
+      reason: 'server',
     })
   })
 

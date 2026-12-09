@@ -1,7 +1,7 @@
 /**
  * 会话状态测试。
- * 覆盖并发去重、只恢复一次、网络失败保留可重试状态、登出失败仍清本地状态、
- * 以及 CSRF 令牌不写入持久化存储。
+ * 覆盖并发去重、只恢复一次、网络失败与服务端失败的可区分归类、
+ * 登出结果（服务端是否确认注销）与本地状态清空，以及 CSRF 令牌不写入持久化存储。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -11,6 +11,7 @@ import {
   currentUser,
   login,
   logout,
+  requestPasswordReset,
   resetSession,
   restoreSession,
   useSession,
@@ -28,6 +29,20 @@ function jsonResponse(body: unknown, status = 200): Response {
 const sessionBody = {
   user: { id: 's1', username: 'front', displayName: '李前台', role: 'front_desk' },
   csrfToken: 'csrf-abc',
+}
+
+/** 记录登录请求体的 fetch 桩：用于断言 `hotelId` 是否随请求发送 */
+function stubLoginCapture(): { bodies: Array<Record<string, unknown>> } {
+  const bodies: Array<Record<string, unknown>> = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      void input
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return jsonResponse(sessionBody)
+    }),
+  )
+  return { bodies }
 }
 
 beforeEach(() => {
@@ -92,7 +107,7 @@ describe('restoreSession', () => {
     expect(useSession().errorMessage).toBeNull()
   })
 
-  it('网络失败置 error 并保留可重试', async () => {
+  it('网络失败置 error 并标记 errorKind=network，保留可重试', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -104,6 +119,7 @@ describe('restoreSession', () => {
     expect(user).toBeNull()
     expect(useSession().status).toBe('error')
     expect(useSession().errorMessage).toBeTruthy()
+    expect(useSession().errorKind).toBe('network')
 
     // 恢复重试：第二次成功后转为 authenticated
     vi.stubGlobal(
@@ -113,6 +129,31 @@ describe('restoreSession', () => {
     const retried = await restoreSession()
     expect(retried?.id).toBe('s1')
     expect(useSession().status).toBe('authenticated')
+    expect(useSession().errorKind).toBeNull()
+  })
+
+  it('服务端 500 置 error 并标记 errorKind=server', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误' }, 500)),
+    )
+
+    const user = await restoreSession()
+    expect(user).toBeNull()
+    expect(useSession().status).toBe('error')
+    // 拿到了 HTTP 响应但服务端失败，不能归为网络不可用
+    expect(useSession().errorKind).toBe('server')
+
+    // 重试后服务端恢复正常但会话已失效（401）：转为匿名，错误归类清空
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+      ),
+    )
+    expect(await restoreSession()).toBeNull()
+    expect(useSession().status).toBe('anonymous')
+    expect(useSession().errorKind).toBeNull()
   })
 })
 
@@ -142,10 +183,68 @@ describe('login', () => {
     })
     expect(useSession().status).not.toBe('authenticated')
   })
+
+  it('指定门店时随请求体发送 hotelId', async () => {
+    const { bodies } = stubLoginCapture()
+
+    await login('front', 'secret', 'h1')
+
+    expect(bodies).toEqual([{ username: 'front', password: 'secret', hotelId: 'h1' }])
+  })
+
+  it('未指定门店时不发送 hotelId，交给服务端按唯一账号处理', async () => {
+    const { bodies } = stubLoginCapture()
+
+    await login('front', 'secret')
+
+    expect(bodies).toEqual([{ username: 'front', password: 'secret' }])
+  })
+})
+
+describe('requestPasswordReset 交付方式', () => {
+  it('返回可用令牌时为 dev-token', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ delivery: 'dev-token', devToken: 'tok-1' })),
+    )
+
+    await expect(requestPasswordReset('front')).resolves.toEqual({
+      delivery: 'dev-token',
+      devToken: 'tok-1',
+    })
+  })
+
+  it('空正文（无法解析）按 unavailable 处理', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          ({
+            ok: true,
+            status: 202,
+            headers: new Headers(),
+            json: async () => {
+              throw new SyntaxError('Unexpected end of JSON input')
+            },
+          }) as unknown as Response,
+      ),
+    )
+
+    await expect(requestPasswordReset('front')).resolves.toEqual({ delivery: 'unavailable' })
+  })
+
+  it('响应缺少可用令牌时按 unavailable 处理', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ delivery: 'unavailable' })),
+    )
+
+    await expect(requestPasswordReset('front')).resolves.toEqual({ delivery: 'unavailable' })
+  })
 })
 
 describe('logout', () => {
-  it('注销成功后清空内存会话', async () => {
+  it('204 确认注销：remoteRevoked 为 true 且清空内存会话', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse(sessionBody)),
@@ -159,8 +258,9 @@ describe('logout', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await logout()
+    const result = await logout()
 
+    expect(result).toEqual({ remoteRevoked: true })
     expect(useSession().status).toBe('anonymous')
     expect(currentUser()).toBeNull()
     expect(currentCsrfToken()).toBeNull()
@@ -169,7 +269,28 @@ describe('logout', () => {
     expect(new Headers(init?.headers).get('X-CSRF-Token')).toBe('csrf-abc')
   })
 
-  it('注销失败也清空本地状态', async () => {
+  it('401 说明会话本就失效：remoteRevoked 仍为 true', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(sessionBody)),
+    )
+    await restoreSession()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+      ),
+    )
+
+    const result = await logout()
+
+    expect(result).toEqual({ remoteRevoked: true })
+    expect(useSession().status).toBe('anonymous')
+    expect(currentCsrfToken()).toBeNull()
+  })
+
+  it('网络失败：remoteRevoked 为 false，但仍清空本地状态', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse(sessionBody)),
@@ -183,7 +304,30 @@ describe('logout', () => {
       }),
     )
 
-    await logout()
+    const result = await logout()
+
+    // 服务端会话可能仍然有效，调用方必须据此提示用户
+    expect(result).toEqual({ remoteRevoked: false })
+    expect(useSession().status).toBe('anonymous')
+    expect(currentUser()).toBeNull()
+    expect(currentCsrfToken()).toBeNull()
+  })
+
+  it('服务端 5xx：remoteRevoked 为 false，但仍清空本地状态', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(sessionBody)),
+    )
+    await restoreSession()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误' }, 500)),
+    )
+
+    const result = await logout()
+
+    expect(result).toEqual({ remoteRevoked: false })
     expect(useSession().status).toBe('anonymous')
     expect(currentCsrfToken()).toBeNull()
   })

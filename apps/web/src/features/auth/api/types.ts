@@ -60,10 +60,21 @@ export interface Session {
   csrfToken: string
 }
 
-/** 登录请求体 */
+/**
+ * 登录请求体。
+ * 账号在门店内唯一、跨店可同名，因此 `hotelId` 可选：省略且同名账号存在于多家门店时，
+ * 服务端返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）。
+ */
 export interface LoginInput {
   username: string
   password: string
+  hotelId?: string
+}
+
+/** 公开门店列表项（`GET /public/hotels`），登录页用于选择门店 */
+export interface PublicHotel {
+  id: string
+  name: string
 }
 
 /**
@@ -83,11 +94,13 @@ export interface PasswordResetRequestInput {
 }
 
 /**
- * 找回密码申请的响应。
- * 生产环境为 202 无正文；开发环境额外返回 `devToken` 便于本地调试。
+ * 找回密码申请的响应（`POST /auth/password-reset/request`，公开，固定 202）。
+ * - `dev-token`：仅当服务端开启 `PASSWORD_RESET_DEV_TOKEN` 且非生产环境，直接返回可用令牌；
+ * - `unavailable`：没有自动交付渠道，必须由门店经理或运维管理员协助重置，前端不得提示「已发送」。
  */
 export interface PasswordResetRequestResult {
-  /** 仅在开发环境返回，前端直接展示并预填到重置页 */
+  delivery: 'dev-token' | 'unavailable'
+  /** 仅在 `delivery === 'dev-token'` 时返回，前端直接展示并预填到重置页 */
   devToken?: string
 }
 

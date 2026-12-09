@@ -5,7 +5,8 @@
  */
 import { reactive } from 'vue'
 
-import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-client'
+import { ErrorCode, requestJson, toApiError } from '@/shared/api-client'
+import { isNetworkFailure } from './login-error'
 import type {
   LoginInput,
   PasswordResetConfirmInput,
@@ -19,6 +20,13 @@ import type {
 /** 会话状态：未尝试恢复 / 已认证 / 未认证 / 恢复失败（可重试） */
 export type SessionStatus = 'unknown' | 'authenticated' | 'anonymous' | 'error'
 
+/**
+ * 会话恢复失败的归类。
+ * `network`：没拿到任何 HTTP 响应（后端未启动、断网、网关拦截）——可重试并提示检查后端；
+ * `server`：拿到了响应但失败（5xx、响应无法解析）——提示服务暂时不可用，不要引导用户排查网络。
+ */
+export type SessionErrorKind = 'network' | 'server'
+
 interface SessionState {
   user: SessionUser | null
   /** CSRF 令牌仅在内存中流转，用于写请求的 X-CSRF-Token */
@@ -26,6 +34,8 @@ interface SessionState {
   status: SessionStatus
   /** 恢复失败时的可展示文案 */
   errorMessage: string | null
+  /** 恢复失败原因；非 `error` 状态固定为 null */
+  errorKind: SessionErrorKind | null
 }
 
 const state = reactive<SessionState>({
@@ -33,6 +43,7 @@ const state = reactive<SessionState>({
   csrfToken: null,
   status: 'unknown',
   errorMessage: null,
+  errorKind: null,
 })
 
 /** 并发去重：同一时刻只发起一次会话恢复 */
@@ -43,14 +54,20 @@ function applySession(session: Session): SessionUser {
   state.csrfToken = session.csrfToken
   state.status = 'authenticated'
   state.errorMessage = null
+  state.errorKind = null
   return session.user
 }
 
-function clearSession(status: SessionStatus, errorMessage: string | null = null): void {
+function clearSession(
+  status: SessionStatus,
+  errorMessage: string | null = null,
+  errorKind: SessionErrorKind | null = null,
+): void {
   state.user = null
   state.csrfToken = null
   state.status = status
   state.errorMessage = errorMessage
+  state.errorKind = errorKind
 }
 
 /** 读取会话状态（只读快照，修改请使用导出的动作函数） */
@@ -101,7 +118,9 @@ export async function restoreSession(): Promise<SessionUser | null> {
         clearSession('anonymous')
         return null
       }
-      clearSession('error', apiError.message || '无法读取会话，请检查网络后重试')
+      // 没有任何 HTTP 响应才算网络层故障；5xx 或响应无法解析一律归为服务端故障
+      const errorKind: SessionErrorKind = isNetworkFailure(apiError) ? 'network' : 'server'
+      clearSession('error', apiError.message || '无法读取会话，请检查网络后重试', errorKind)
       return null
     } finally {
       pendingRestore = null
@@ -113,33 +132,57 @@ export async function restoreSession(): Promise<SessionUser | null> {
 
 /**
  * 登录。
- * 成功后写入内存会话；凭据错误抛 `INVALID_CREDENTIALS`，限流抛 `RATE_LIMITED`。
+ * 成功后写入内存会话；凭据错误抛 `INVALID_CREDENTIALS`，限流抛 `RATE_LIMITED`，
+ * 同名账号跨店存在又未指定 `hotelId` 时抛 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
+ * `hotelId` 只在拿到有效值时发送，避免把空串当成一次错误的门店选择。
  */
-export async function login(username: string, password: string): Promise<SessionUser> {
-  const payload: LoginInput = { username, password }
+export async function login(
+  username: string,
+  password: string,
+  hotelId?: string,
+): Promise<SessionUser> {
+  const payload: LoginInput = hotelId ? { username, password, hotelId } : { username, password }
   const session = await requestJson<Session>('/auth/login', { method: 'POST', body: payload })
   return applySession(session)
 }
 
 /**
- * 退出登录。
- * 即使服务端注销失败也要清除本地状态，避免残留已失效的令牌。
+ * 注销结果。
+ * `remoteRevoked` 表示服务端是否确认会话已失效：只有 204（已注销）或 401（会话本就失效）才算确认。
+ * 网络失败或 5xx 时本地状态仍会清空（避免继续使用旧令牌），但服务端会话可能依然有效，
+ * 共用前台电脑场景下必须提示用户，不能谎报「已退出登录」。
  */
-export async function logout(): Promise<void> {
+export interface LogoutResult {
+  remoteRevoked: boolean
+}
+
+/** 服务端未确认注销时的警告文案：本地已退出，但服务端会话可能仍可用 */
+export const LOGOUT_PARTIAL_MESSAGE =
+  '已退出本机，但服务器会话可能仍然有效；网络恢复后请重新登录并确认已退出'
+
+/**
+ * 退出登录。
+ * - 服务端返回 204 或 401 → `remoteRevoked: true`（前者已注销，后者会话本就失效）；
+ * - 网络失败 / 5xx → `remoteRevoked: false`；
+ * - 任何情况下都清除本地状态，避免残留已失效的令牌。
+ */
+export async function logout(): Promise<LogoutResult> {
   const token = state.csrfToken
+  let remoteRevoked = false
   try {
     await requestJson<void>('/auth/logout', {
       method: 'POST',
       headers: token ? { 'X-CSRF-Token': token } : undefined,
     })
+    remoteRevoked = true
   } catch (error) {
-    // 网络失败或会话已失效都视为已登出；仅保留日志上下文，不阻断跳转
-    if (!(error instanceof ApiError)) {
-      throw error
-    }
+    const apiError = toApiError(error)
+    // 401 说明服务端已不认这份会话，退出的目的已经达成
+    remoteRevoked = apiError.status === 401 || apiError.code === ErrorCode.UNAUTHENTICATED
   } finally {
     clearSession('anonymous')
   }
+  return { remoteRevoked }
 }
 
 /** 测试与登出后重置用：清空内存会话 */
@@ -161,23 +204,43 @@ export async function register(input: RegisterInput): Promise<SessionUser> {
   return applySession(session)
 }
 
+/** 没有自动交付渠道时的保守结果：必须由门店经理或运维管理员协助重置 */
+const PASSWORD_RESET_UNAVAILABLE: PasswordResetRequestResult = { delivery: 'unavailable' }
+
+/**
+ * 归一化找回密码的响应体。
+ * 只有拿到可直接使用的 `devToken` 才算 `dev-token`；
+ * 空正文、无法解析、字段缺失或形状不符一律按 `unavailable` 处理（保守，绝不谎报已交付）。
+ */
+function normalizePasswordResetResult(body: unknown): PasswordResetRequestResult {
+  if (typeof body !== 'object' || body === null) {
+    return { ...PASSWORD_RESET_UNAVAILABLE }
+  }
+  const devToken = (body as { devToken?: unknown }).devToken
+  if (typeof devToken === 'string' && devToken.length > 0) {
+    return { delivery: 'dev-token', devToken }
+  }
+  return { ...PASSWORD_RESET_UNAVAILABLE }
+}
+
 /**
  * 申请密码重置（公开接口，避免枚举账号）。
- * 契约固定返回 202；无正文时归一化为空对象。开发环境额外返回 `devToken`，
- * 页面据此展示并预填到重置页，生产环境不会返回该字段。
+ * 契约固定返回 202：`{ delivery, devToken? }`。
+ * `dev-token` 表示开发环境拿到了可用令牌；`unavailable` 表示没有自动交付渠道，
+ * 页面必须引导用户联系门店经理或运维管理员，不得承诺「已发送」。
  */
 export async function requestPasswordReset(username: string): Promise<PasswordResetRequestResult> {
   const payload: PasswordResetRequestInput = { username }
   try {
-    const body = await requestJson<PasswordResetRequestResult | null>(
-      '/auth/password-reset/request',
-      { method: 'POST', body: payload },
-    )
-    return body ?? {}
+    const body = await requestJson<unknown>('/auth/password-reset/request', {
+      method: 'POST',
+      body: payload,
+    })
+    return normalizePasswordResetResult(body)
   } catch (error) {
-    // 202 是「无正文」的成功响应；解析空 body 会抛 INVALID_RESPONSE，这里按成功处理
+    // 202 是「无正文」的成功响应；解析空 body 会抛 INVALID_RESPONSE，这里按 unavailable 处理
     if (toApiError(error).code === ErrorCode.INVALID_RESPONSE) {
-      return {}
+      return { ...PASSWORD_RESET_UNAVAILABLE }
     }
     throw error
   }

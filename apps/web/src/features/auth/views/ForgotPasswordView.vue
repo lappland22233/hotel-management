@@ -2,9 +2,10 @@
 /**
  * 找回密码 `/forgot-password`（公开）。
  *
- * 接口固定返回 202，避免枚举账号，因此无论账号是否存在都提示同一句话；
- * 开发环境服务端额外返回 `devToken`，此时直接展示令牌并给出预填好账号与令牌的重置链接，
- * 便于本地联调（生产环境不会返回该字段）。
+ * 接口固定返回 202 且不区分账号是否存在（避免枚举账号），响应体说明交付方式：
+ * - `dev-token`：开发环境返回一次性令牌，直接展示并给出预填好账号与令牌的重置链接；
+ * - `unavailable`：没有自动交付渠道（生产环境的常态），必须由门店经理或运维管理员协助重置，
+ *   因此**不能**提示「已发送」，否则用户会等一条永远不会到来的通知。
  */
 import { computed, ref } from 'vue'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
@@ -20,7 +21,9 @@ const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
 /** 已提交过申请（无论账号是否存在，文案一致） */
 const submitted = ref(false)
-/** 开发环境返回的令牌；生产环境为 null */
+/** 服务端说明的交付方式；null 表示尚未提交 */
+const delivery = ref<'dev-token' | 'unavailable' | null>(null)
+/** 开发环境返回的令牌；其他情况为 null */
 const devToken = ref<string | null>(null)
 
 const rules: FormRules = {
@@ -51,14 +54,17 @@ async function submit(): Promise<void> {
   submitting.value = true
   errorMessage.value = null
   devToken.value = null
+  delivery.value = null
   try {
+    // 202 一律算成功提交；空正文或无法解析时 `requestPasswordReset` 返回 unavailable
     const result = await requestPasswordReset(username.value.trim())
     submitted.value = true
-    devToken.value = result.devToken ?? null
+    delivery.value = result.delivery
+    devToken.value = result.delivery === 'dev-token' ? (result.devToken ?? null) : null
     if (devToken.value) {
       ElMessage.success('已生成开发环境重置令牌')
     } else {
-      ElMessage.success('若账号存在，重置指引已发送')
+      ElMessage.warning('请按提示联系门店经理或运维管理员重置密码')
     }
   } catch (error) {
     errorMessage.value = describeSubmitFailure(error).message || '提交失败，请稍后重试'
@@ -71,7 +77,7 @@ async function submit(): Promise<void> {
 <template>
   <AuthCard
     title="找回密码"
-    hint="输入员工账号，我们会给出重置密码的指引"
+    hint="输入员工账号，我们会说明如何完成密码重置"
     title-id="forgot-password-title"
   >
     <ElAlert
@@ -83,14 +89,19 @@ async function submit(): Promise<void> {
       :title="errorMessage"
     />
 
+    <!-- 没有自动交付渠道：必须讲清楚下一步找谁，不能说「已发送」 -->
     <ElAlert
-      v-if="submitted && !devToken"
+      v-if="submitted && delivery === 'unavailable'"
       class="auth-alert"
-      type="success"
+      type="warning"
       :closable="false"
       show-icon
-      title="若账号存在，重置指引已发送"
-    />
+      title="请联系门店经理或运维管理员协助重置密码"
+    >
+      <p class="auth-hint">
+        系统暂不支持自动发送重置指引，需由门店经理或运维管理员核实身份后重置。
+      </p>
+    </ElAlert>
 
     <ElAlert
       v-if="devToken"
@@ -100,7 +111,7 @@ async function submit(): Promise<void> {
       show-icon
       title="开发环境令牌"
     >
-      <p class="auth-hint">该令牌 15 分钟内有效且只能使用一次：</p>
+      <p class="auth-hint">该令牌仅开发环境返回，15 分钟内有效且只能使用一次：</p>
       <code class="auth-code">{{ devToken }}</code>
       <p class="auth-hint">
         <a :href="resetLink">前往重置密码</a>
@@ -132,7 +143,7 @@ async function submit(): Promise<void> {
         :loading="submitting"
         :disabled="submitting"
       >
-        发送重置指引
+        申请重置密码
       </ElButton>
     </ElForm>
 

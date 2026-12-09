@@ -252,6 +252,8 @@ async function submit(): Promise<void> {
     const payload = buildPayload()
     // 同一份内容重试复用同一幂等键，避免重复占用库存
     await createReservation(payload, gate(JSON.stringify(payload)))
+    // 本单已落地，作废该键：下一次业务提交必须换新键（否则会被当成重放）
+    gate.reset()
     ElMessage.success('预订已创建')
     await router.replace('/admin/reservations')
   } catch (error) {

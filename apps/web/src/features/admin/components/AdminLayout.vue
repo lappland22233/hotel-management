@@ -10,7 +10,7 @@ import { ElButton, ElDrawer, ElMessage, ElOption, ElSelect } from 'element-plus'
 
 import { ROLE_LABELS } from '@/features/auth/permissions'
 import { hasPermission } from '@/features/auth/permissions'
-import { currentUser, logout, useSession } from '@/features/auth/session'
+import { LOGOUT_PARTIAL_MESSAGE, currentUser, logout, useSession } from '@/features/auth/session'
 import { filterNavByPermissions } from '../nav'
 import {
   currentHotel,
@@ -103,17 +103,26 @@ function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 
+/**
+ * 退出登录。
+ * 只有服务端确认会话已失效才提示成功；网络失败时本地状态照样清空，
+ * 但必须警告「服务器会话可能仍然有效」，共用前台电脑不能谎报已退出。
+ */
 async function handleLogout(): Promise<void> {
   if (loggingOut.value) {
     return
   }
   loggingOut.value = true
   try {
-    await logout()
+    const { remoteRevoked } = await logout()
     // 门店与币种是随会话存在的上下文，退出后一并清空，避免换账号后沿用上一人的选择
     resetHotelStore()
     resetCurrencyStore()
-    ElMessage.success('已退出登录')
+    if (remoteRevoked) {
+      ElMessage.success('已退出登录')
+    } else {
+      ElMessage.warning(LOGOUT_PARTIAL_MESSAGE)
+    }
     await router.replace({ path: '/login' })
   } finally {
     loggingOut.value = false

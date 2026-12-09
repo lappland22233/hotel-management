@@ -2,6 +2,8 @@
 /**
  * 预订表单弹窗。
  * 新建预订会携带幂等键，且同一内容重试复用同一个键；改动表单后换新键。
+ * 幂等键生命周期：打开弹窗重建闸门 → 提交成功 `reset()` 并关闭 → 失败保留当前键供原样重试。
+ * 这样连续两次「打开 → 填相同内容 → 提交」必然产生两个不同的键，不会被后端当成重放。
  * 编辑只允许修改 `reserved` 状态的预订，字段服务端同样校验。
  */
 import { computed, reactive, ref, watch } from 'vue'
@@ -55,8 +57,12 @@ const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
-/** 新建预订的幂等键闸门；同一内容重试复用，内容变化换新键 */
-const newReservationGate = createIdempotencyGate()
+/**
+ * 新建预订的幂等键闸门。
+ * 打开弹窗时重建（上一单的签名与键一律作废）；提交成功后 `reset()`；
+ * 失败（校验/网络/409）保留当前键，用户原样重试复用；改动字段则签名变化自动换新键。
+ */
+let newReservationGate = createIdempotencyGate()
 
 const isEdit = computed(() => props.reservation !== null)
 const title = computed(() => (isEdit.value ? '编辑预订' : '新建预订'))
@@ -97,6 +103,8 @@ watch(
     if (!visible) {
       return
     }
+    // 每次打开都是一次新的业务动作：旧的签名与键必须丢弃，避免第二单被当成重放
+    newReservationGate = createIdempotencyGate()
     errorMessage.value = null
     fieldErrors.value = {}
     const source = props.reservation
@@ -194,6 +202,8 @@ async function submit(): Promise<void> {
       // 同一表单内容重试复用同一幂等键，避免重复占用库存
       const key = newReservationGate(JSON.stringify(payload))
       await createReservation(payload, key)
+      // 本次业务已成功，立刻作废该键：下一次提交（哪怕内容完全相同）必须换新键
+      newReservationGate.reset()
       ElMessage.success('预订已创建')
     }
     emit('saved')

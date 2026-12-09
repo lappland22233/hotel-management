@@ -8,11 +8,14 @@ import { ApiError, ErrorCode } from '@/shared/api-client'
 /** 无法连接服务：后端未启动、断网或请求被网关拦下 */
 export const NETWORK_UNAVAILABLE_MESSAGE = '无法连接服务，请确认后端已启动后重试'
 
-/** 会话恢复失败（非网络原因，例如服务端 5xx）时的提示 */
-export const RESTORE_FAILED_MESSAGE = '读取登录状态失败，请稍后重试'
+/** 服务端有响应但失败（5xx、响应无法解析）时的提示，不引导用户排查网络 */
+export const SERVER_UNAVAILABLE_MESSAGE = '服务暂时不可用，请稍后重试'
 
 /** 凭据错误文案 */
 export const INVALID_CREDENTIALS_MESSAGE = '账号或密码错误'
+
+/** 同名账号存在于多家门店时的兜底文案（与服务端 `fieldErrors.hotelId` 一致） */
+export const HOTEL_SELECTION_REQUIRED_MESSAGE = '该账号在多家门店存在，请选择门店'
 
 /**
  * 是否属于网络层失败。
@@ -28,6 +31,22 @@ export function isRateLimited(error: ApiError): boolean {
 }
 
 /**
+ * 是否需要用户补充门店选择。
+ * 服务端 400 `VALIDATION_ERROR` 会把原因挂在 `fieldErrors.hotelId`，
+ * 这类错误属于「字段可修正」，页面应把它显示在门店下拉下方而不是顶部错误条。
+ */
+export function hotelSelectionError(error: ApiError): string | null {
+  if (error.code !== ErrorCode.VALIDATION_ERROR && error.status !== 400) {
+    return null
+  }
+  const message = error.fieldErrors.hotelId
+  if (typeof message === 'string' && message.trim().length > 0) {
+    return message
+  }
+  return null
+}
+
+/**
  * 把登录异常翻译成可操作的用户提示。
  * 429 需要启动倒计时，由调用方用 `isRateLimited` 分流，不进入这里。
  */
@@ -39,7 +58,7 @@ export function describeLoginError(error: ApiError): string {
     return NETWORK_UNAVAILABLE_MESSAGE
   }
   if (error.code === ErrorCode.INTERNAL_ERROR || error.status >= 500) {
-    return '服务暂时不可用，请稍后重试'
+    return SERVER_UNAVAILABLE_MESSAGE
   }
   return error.message || '登录失败，请稍后重试'
 }
