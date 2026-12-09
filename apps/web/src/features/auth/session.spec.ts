@@ -345,3 +345,177 @@ describe('CSRF 令牌不落盘', () => {
     expect(JSON.stringify(window.sessionStorage)).not.toContain('csrf-abc')
   })
 })
+
+describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
+  /** 刚登录的管理员会话：与 `sessionBody`（李前台）故意不同，便于断言到底谁写入了状态 */
+  const loggedInBody = {
+    user: { id: 'm1', username: 'manager', displayName: '王经理', role: 'manager' },
+    csrfToken: 'csrf-manager',
+  }
+
+  /**
+   * 一个可由用例控制何时返回的 promise，用来模拟「恢复请求还在飞行中」。
+   * 只有把 401/网络错误推迟到登录之后才返回，才能真正复现缺陷现场。
+   */
+  function deferredResponse(): {
+    promise: Promise<Response>
+    resolve: (value: Response) => void
+    reject: (reason: unknown) => void
+  } {
+    let resolve!: (value: Response) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<Response>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  function unauthorizedResponse(): Response {
+    return jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401)
+  }
+
+  /** `/auth/session` 交给用例控制，其余（登录）立即成功，便于在恢复未完成时抢先登录 */
+  function stubSlowedRestore(gate: Promise<Response>): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn((input: string) =>
+      String(input).endsWith('/auth/session') ? gate : Promise.resolve(jsonResponse(loggedInBody)),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('旧的恢复请求返回 401 时不清掉刚完成的登录', async () => {
+    const gate = deferredResponse()
+    stubSlowedRestore(gate.promise)
+
+    // 恢复请求先发出（不 await），用户随即登录成功
+    const restoring = restoreSession()
+    await login('manager', 'secret')
+    expect(useSession().status).toBe('authenticated')
+
+    // 迟到的 401 不能把刚写入的会话清空
+    gate.resolve(unauthorizedResponse())
+    await restoring
+
+    expect(useSession().status).toBe('authenticated')
+    expect(currentUser()?.username).toBe('manager')
+    expect(currentCsrfToken()).toBe('csrf-manager')
+    expect(useSession().errorMessage).toBeNull()
+    expect(useSession().errorKind).toBeNull()
+  })
+
+  it('旧的恢复请求网络失败时不清空已登录状态，也不置为 error', async () => {
+    const gate = deferredResponse()
+    stubSlowedRestore(gate.promise)
+
+    const restoring = restoreSession()
+    await login('manager', 'secret')
+
+    gate.reject(new TypeError('Failed to fetch'))
+    await restoring
+
+    expect(useSession().status).toBe('authenticated')
+    expect(currentUser()?.username).toBe('manager')
+    expect(currentCsrfToken()).toBe('csrf-manager')
+    // 旧请求的失败原因不得残留，否则登录页会误报「连不上服务」
+    expect(useSession().errorKind).toBeNull()
+    expect(useSession().errorMessage).toBeNull()
+  })
+
+  it('旧的恢复请求成功返回时也不覆盖更新的登录会话', async () => {
+    const gate = deferredResponse()
+    stubSlowedRestore(gate.promise)
+
+    const restoring = restoreSession()
+    await login('manager', 'secret')
+
+    // 服务端在登录之前就判定过会话（此处以 200 的李前台会话模拟）：不得回写
+    gate.resolve(jsonResponse(sessionBody))
+    await restoring
+
+    expect(currentUser()?.username).toBe('manager')
+    expect(currentCsrfToken()).toBe('csrf-manager')
+    expect(useSession().status).toBe('authenticated')
+  })
+
+  it('旧请求结束不会清掉新恢复请求的并发登记', async () => {
+    const staleGate = deferredResponse()
+    const freshGate = deferredResponse()
+    let sessionCalls = 0
+    const fetchMock = vi.fn((input: string) => {
+      if (!String(input).endsWith('/auth/session')) {
+        return Promise.resolve(jsonResponse(loggedInBody))
+      }
+      sessionCalls += 1
+      // 第一次（会被作废）与第二次（当前有效）各走一个可控 promise
+      return sessionCalls === 1 ? staleGate.promise : freshGate.promise
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stale = restoreSession()
+    // 重置让旧请求出局，随后发起新一轮恢复并与它并发共享
+    resetSession()
+    const fresh = restoreSession()
+    const shared = restoreSession()
+    expect(sessionCalls).toBe(2)
+
+    // 旧请求此刻才返回 401：状态与去重登记都必须保持不动
+    staleGate.resolve(unauthorizedResponse())
+    await stale
+    expect(useSession().status).toBe('unknown')
+
+    // 仍能复用第二次的请求 → 旧请求没有把新请求的 promise 引用清掉
+    const stillShared = restoreSession()
+    expect(sessionCalls).toBe(2)
+
+    freshGate.resolve(jsonResponse(sessionBody))
+    await Promise.all([fresh, shared, stillShared])
+
+    expect(useSession().status).toBe('authenticated')
+    expect(currentUser()?.username).toBe('front')
+    expect(currentCsrfToken()).toBe('csrf-abc')
+    expect(sessionCalls).toBe(2)
+  })
+
+  it('登录后再次 restoreSession 不再发起请求', async () => {
+    const gate = deferredResponse()
+    const fetchMock = stubSlowedRestore(gate.promise)
+
+    const restoring = restoreSession()
+    await login('manager', 'secret')
+
+    // 已认证时短路，复用内存会话
+    await expect(restoreSession()).resolves.toMatchObject({ username: 'manager' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    gate.resolve(unauthorizedResponse())
+    await restoring
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('resetSession 之后旧代次的返回不影响新流程', async () => {
+    const staleGate = deferredResponse()
+    stubSlowedRestore(staleGate.promise)
+    const stale = restoreSession()
+
+    // 重置（等价于「登出后重新进入应用」）：旧请求立刻失去回写资格
+    resetSession()
+    expect(useSession().status).toBe('unknown')
+
+    // 新的恢复流程正常走完
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(sessionBody)),
+    )
+    expect(await restoreSession()).toMatchObject({ id: 's1' })
+    expect(useSession().status).toBe('authenticated')
+
+    // 旧请求迟到的 401 与新流程无关
+    staleGate.resolve(unauthorizedResponse())
+    await stale
+
+    expect(useSession().status).toBe('authenticated')
+    expect(currentUser()?.id).toBe('s1')
+    expect(currentCsrfToken()).toBe('csrf-abc')
+  })
+})

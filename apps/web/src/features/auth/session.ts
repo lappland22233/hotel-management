@@ -49,7 +49,20 @@ const state = reactive<SessionState>({
 /** 并发去重：同一时刻只发起一次会话恢复 */
 let pendingRestore: Promise<SessionUser | null> | null = null
 
+/**
+ * 会话代次（generation / epoch）。
+ * 每完成一次会话落地（登录、注册、恢复成功）或清空（注销、重置）就推进一次。
+ * 仍在飞行中的恢复请求凭它判断自己是否已经过时：过时的结果必须整体丢弃，不得回写状态。
+ *
+ * 典型竞态：登录页「重试读取会话」的 `GET /auth/session` 还没返回，用户已经直接登录成功；
+ * 旧请求随后带着 401 返回，如果没有代次保护就会把刚登录的会话清成 anonymous。
+ */
+let sessionEpoch = 0
+
 function applySession(session: Session): SessionUser {
+  // 新的会话落地即作废仍在飞行中的恢复请求：旧结果不得覆盖这份更新的会话
+  sessionEpoch += 1
+  pendingRestore = null
   state.user = session.user
   state.csrfToken = session.csrfToken
   state.status = 'authenticated'
@@ -63,6 +76,8 @@ function clearSession(
   errorMessage: string | null = null,
   errorKind: SessionErrorKind | null = null,
 ): void {
+  // 清空同样推进代次：此前的恢复请求即使随后返回也不再有资格改写状态
+  sessionEpoch += 1
   state.user = null
   state.csrfToken = null
   state.status = status
@@ -94,7 +109,8 @@ function shouldRestore(): boolean {
  * 恢复会话。
  * - 并发调用共享同一个请求；
  * - `UNAUTHENTICATED` 视为匿名，其他失败保留 error 状态以便重试；
- * - 已认证时不重复请求。
+ * - 已认证时不重复请求；
+ * - 请求期间会话若已被别的动作改过（登录、注册、注销、重置），本次结果直接丢弃。
  */
 export async function restoreSession(): Promise<SessionUser | null> {
   if (state.status === 'authenticated') {
@@ -107,11 +123,22 @@ export async function restoreSession(): Promise<SessionUser | null> {
     return pendingRestore
   }
 
-  pendingRestore = (async () => {
+  const epochAtStart = sessionEpoch
+  /** 本次请求自身的引用，`finally` 里用来判断「待清理的登记项还是不是我」 */
+  let ownRequest: Promise<SessionUser | null> | null = null
+  const request = (async (): Promise<SessionUser | null> => {
     try {
       const session = await requestJson<Session>('/auth/session')
+      // 期间已有更新的会话落地（例如用户直接登录成功）：这份结果过期，既不能写状态也不能清空
+      if (sessionEpoch !== epochAtStart) {
+        return currentUser()
+      }
       return applySession(session)
     } catch (error) {
+      // 同上：旧请求的失败（401 / 网络错误 / 5xx）都不能污染更新后的会话
+      if (sessionEpoch !== epochAtStart) {
+        return currentUser()
+      }
       const apiError = toApiError(error)
       const unauthenticated = apiError.code === ErrorCode.UNAUTHENTICATED || apiError.status === 401
       if (unauthenticated) {
@@ -123,11 +150,17 @@ export async function restoreSession(): Promise<SessionUser | null> {
       clearSession('error', apiError.message || '无法读取会话，请检查网络后重试', errorKind)
       return null
     } finally {
-      pendingRestore = null
+      // 只清掉「自己登记的那一个」：旧请求结束时不得把新请求的 promise 引用清掉。
+      // 这里按引用判断而不是按代次，因为上面的 clearSession 自身也会推进代次。
+      if (ownRequest !== null && pendingRestore === ownRequest) {
+        pendingRestore = null
+      }
     }
   })()
 
-  return pendingRestore
+  ownRequest = request
+  pendingRestore = request
+  return request
 }
 
 /**
@@ -135,6 +168,8 @@ export async function restoreSession(): Promise<SessionUser | null> {
  * 成功后写入内存会话；凭据错误抛 `INVALID_CREDENTIALS`，限流抛 `RATE_LIMITED`，
  * 同名账号跨店存在又未指定 `hotelId` 时抛 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
  * `hotelId` 只在拿到有效值时发送，避免把空串当成一次错误的门店选择。
+ * 成功时（`applySession`）推进会话代次并解除 `pendingRestore` 的登记，
+ * 因此在飞行中的旧恢复请求不会再回写状态，也不会让后续恢复复用旧结果。
  */
 export async function login(
   username: string,
@@ -185,7 +220,7 @@ export async function logout(): Promise<LogoutResult> {
   return { remoteRevoked }
 }
 
-/** 测试与登出后重置用：清空内存会话 */
+/** 测试与登出后重置用：清空内存会话（同时推进代次，作废进行中的恢复请求） */
 export function resetSession(): void {
   clearSession('unknown')
   pendingRestore = null
