@@ -1,7 +1,7 @@
 import { getDb } from '../../db/index.ts'
 import { errors } from '../../http/errors.ts'
 import { centsToYuan, toCsvText } from '../../lib/csv.ts'
-import { addDays, nightDates } from '../../lib/date.ts'
+import { addDays, countNights, nightDates } from '../../lib/date.ts'
 
 /**
  * 营收报表。
@@ -9,10 +9,17 @@ import { addDays, nightDates } from '../../lib/date.ts'
  * 口径（见 API.md「营收报表与导出」）：
  * - `reserved` / `checked_in` / `checked_out` 计入，`cancelled` 不计；
  * - 每个房晚的金额取该房型**当前**的 `nightly_rate_cents`（首版没有分日价格与历史价）；
- * - 房晚按入住日裁剪到 `[from, to)`：`to` 当天不计入，跨边界的预订只计落在区间内的房晚；
+ * - 区间**含头含尾** `[from, to]`：`from === to` 合法，只统计当天的房晚；
+ *   房晚按入住日裁剪到 `nightDates(from, addDays(to, 1))`（等价于 `[from, to + 1)`），
+ *   `byDate` 输出 `from` 到 `to` 的每一天（含 `to`），跨出 `to` 的预订只计到 `to` 当天；
+ * - 币种：房型的 `currency` 可能不是本币，先按 `amountBase = amount / ratePerCny(currency)`
+ *   折成本币（汇率表的基准币种是 CNY，`ratePerCny('CNY') = 1`），
+ *   `byDate` / `byRoomType` / `totalCents` 一律是**本币分**；
+ *   缺少房型币种的汇率时整单 400，绝不按 1:1 静默算错；
  * - `totalCents` 由 `byDate` 累加得出，`byRoomType` 与 `byDate` 同源，因此三者恒等。
  *
- * 实现上一次查出区间内的预订（`checkin_date < to AND checkout_date > from`），
+ * 实现上一次查出区间内的预订（`checkin_date < to + 1 AND checkout_date > from`，
+ * 半开区间只为表达方便，对外语义仍是 `[from, to]`），
  * 再在内存里用 `nightDates` 展开聚合，避免逐日查询造成 N+1。
  */
 
@@ -65,6 +72,7 @@ interface RevenueReservationRow {
   checkin_date: string
   checkout_date: string
   nightly_rate_cents: number
+  room_type_currency: string
   room_type_name: string
 }
 
@@ -79,15 +87,18 @@ interface ExchangeRateRow {
   updated_at: string
 }
 
-/** 起止日校验：合法日历日已由 schema 保证，这里只管顺序与跨度。 */
+/**
+ * 起止日校验：合法日历日已由 schema 保证，这里只管顺序与跨度。
+ * 区间含头含尾，`[from, to]` 共 `countNights(from, to) + 1` 天，因此 `from === to` 合法。
+ */
 export function assertReportRange(from: string, to: string): void {
   if (from > to) {
     throw errors.validation('起始日不能晚于截止日', { from: '起始日不能晚于截止日' })
   }
-  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000
+  const days = countNights(from, to) + 1
   if (days > MAX_REPORT_DAYS) {
-    throw errors.validation(`报表区间不能超过 ${MAX_REPORT_DAYS} 天`, {
-      to: `报表区间不能超过 ${MAX_REPORT_DAYS} 天`,
+    throw errors.validation(`报表区间含首尾不能超过 ${MAX_REPORT_DAYS} 天`, {
+      to: `报表区间含首尾不能超过 ${MAX_REPORT_DAYS} 天`,
     })
   }
 }
@@ -117,12 +128,45 @@ function findExchangeRate(currency: string): ExchangeRateRow | undefined {
     .get(currency) as ExchangeRateRow | undefined
 }
 
-/** 区间内的预订：半开区间裁剪，只要与 `[from, to)` 有交集就取出。 */
+/** 汇率表的基准币种：`ratePerCny('CNY') = 1`，自身不入库。 */
+const BASE_CURRENCY = 'CNY'
+
+/**
+ * 房型金额折算到本币用的汇率。
+ *
+ * 先查缓存，再按「汇率表的基准币种 CNY 恒为 1、其它币种查汇率表」的规则取值；
+ * 缺少某个币种的汇率时整单返回 400 并指出币种 —— 报表不允许按 1:1 静默算错。
+ * 门店本币即汇率基准币种（首版所有门店都是 CNY），因此折出来的就是本币金额。
+ */
+function createBaseRateLookup(): (currency: string) => number {
+  const cache = new Map<string, number>([[BASE_CURRENCY, 1]])
+  return (currency: string): number => {
+    const cached = cache.get(currency)
+    if (cached !== undefined) {
+      return cached
+    }
+    const row = findExchangeRate(currency)
+    if (row === undefined) {
+      throw errors.validation(`缺少 ${currency} 的汇率，无法生成报表`)
+    }
+    const rate = truncateRatePerCny(row.rate_micro)
+    if (!(rate > 0)) {
+      throw errors.validation(`缺少 ${currency} 的汇率，无法生成报表`)
+    }
+    cache.set(currency, rate)
+    return rate
+  }
+}
+
+/**
+ * 区间 `[from, to]` 内的预订：只要与区间有交集就取出。
+ * SQL 用半开的 `checkin_date < to + 1 AND checkout_date > from` 表达含尾区间。
+ */
 function loadRevenueReservations(hotelId: string, from: string, to: string): RevenueReservationRow[] {
   return getDb()
     .prepare(
       `SELECT r.id, r.room_type_id, r.checkin_date, r.checkout_date,
-              t.nightly_rate_cents, t.name AS room_type_name
+              t.nightly_rate_cents, t.currency AS room_type_currency, t.name AS room_type_name
          FROM reservations r
          JOIN room_types t ON t.id = r.room_type_id
         WHERE r.hotel_id = ?
@@ -131,7 +175,7 @@ function loadRevenueReservations(hotelId: string, from: string, to: string): Rev
           AND r.checkout_date > ?
         ORDER BY r.checkin_date ASC, r.id ASC`,
     )
-    .all(hotelId, ...COUNTED_STATUSES, to, from) as unknown as RevenueReservationRow[]
+    .all(hotelId, ...COUNTED_STATUSES, addDays(to, 1), from) as unknown as RevenueReservationRow[]
 }
 
 export function buildRevenueReport(query: RevenueQuery): RevenueReport {
@@ -140,12 +184,14 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
 
   const currency = hotelCurrency(hotelId)
   const reservations = loadRevenueReservations(hotelId, from, to)
+  const baseRate = createBaseRateLookup()
 
-  // 区间内的每一天都出现在 byDate 里（无房晚的日期为 0），便于前端画连续曲线；
-  // 天数上限由 assertReportRange 保证，不会展开出超大数组。
+  // 区间含头含尾：`from` 到 `to` 的每一天都出现在 byDate 里（无房晚的日期为 0），
+  // 便于前端画连续曲线；天数上限由 assertReportRange 保证，不会展开出超大数组。
+  const windowNights = nightDates(from, addDays(to, 1))
   const byDate: RevenueByDate[] = []
   const dateIndex = new Map<string, RevenueByDate>()
-  for (let date = from; date < to; date = addDays(date, 1)) {
+  for (const date of windowNights) {
     const entry: RevenueByDate = { date, nights: 0, amountCents: 0 }
     byDate.push(entry)
     dateIndex.set(date, entry)
@@ -156,12 +202,17 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
   let countedReservations = 0
 
   for (const reservation of reservations) {
+    // 房晚按入住日裁剪到 `[from, to]`：跨出 `to` 的只计到 `to` 当天
     const billed = nightDates(reservation.checkin_date, reservation.checkout_date).filter(
-      (date) => date >= from && date < to,
+      (date) => date >= from && date <= to,
     )
     if (billed.length === 0) {
       continue
     }
+
+    // 每房晚先折成本币分（缺汇率时抛 400），再按整数累加，保证三个口径恒等
+    const rate = baseRate(reservation.room_type_currency)
+    const amountBasePerNight = Math.round(reservation.nightly_rate_cents / rate)
     countedReservations += 1
 
     const typeEntry = byTypeIndex.get(reservation.room_type_id) ?? {
@@ -178,9 +229,9 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
         continue
       }
       dayEntry.nights += 1
-      dayEntry.amountCents += reservation.nightly_rate_cents
+      dayEntry.amountCents += amountBasePerNight
       typeEntry.nights += 1
-      typeEntry.amountCents += reservation.nightly_rate_cents
+      typeEntry.amountCents += amountBasePerNight
       nights += 1
     }
   }
@@ -205,7 +256,8 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
     byRoomType,
   }
 
-  // 汇率只用于展示换算：没有汇率就不返回 converted，绝不按 1:1 静默换算。
+  // displayCurrency 从本币再折算：amountTarget = amountBase * ratePerCny(target)。
+  // 没有该币种汇率就不返回 converted（前端提示「未设置汇率，暂按本币显示」），绝不按 1:1 换算。
   if (query.displayCurrency !== undefined) {
     const rate = findExchangeRate(query.displayCurrency)
     if (rate !== undefined) {
@@ -222,15 +274,17 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
 }
 
 /**
- * 报表 CSV：单个文件，先「按日」明细，空行后「按房型」明细，再空行后汇总。
- * 金额单位为元并固定两位小数，表头为中文。
+ * 报表 CSV：单个文件，先「按日」明细（`from` 到 `to` 含尾，逐日一行），
+ * 空行后「按房型」明细，再空行后汇总。
+ * 金额是**门店本币**整数分（已按汇率折算），输出为元并固定两位小数，表头注明本币。
  */
 export function revenueReportCsv(report: RevenueReport): string {
+  const amountHeader = '金额（本币元）'
   const rows: Array<Array<string | number>> = [
-    ['日期', '房晚数', '金额（元）'],
+    ['日期', '房晚数', amountHeader],
     ...report.byDate.map((entry) => [entry.date, entry.nights, centsToYuan(entry.amountCents)]),
     [],
-    ['房型', '房晚数', '金额（元）'],
+    ['房型', '房晚数', amountHeader],
     ...report.byRoomType.map((entry) => [
       entry.roomTypeName,
       entry.nights,

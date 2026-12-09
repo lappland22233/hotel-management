@@ -6,6 +6,7 @@ import { config } from './config.ts'
 import { errorHandler, notFoundHandler } from './http/errors.ts'
 import { adminRouter } from './modules/admin/index.ts'
 import { authRouter } from './modules/auth/auth.routes.ts'
+import { publicHotelsRouter } from './modules/public/hotels.routes.ts'
 import { publicRoomTypesRouter } from './modules/public/room-types.routes.ts'
 
 const API_PREFIX = '/api/v1'
@@ -39,6 +40,7 @@ export function createApp(): Express {
   app.use(cookieParser())
 
   const api = express.Router()
+  api.use('/public', publicHotelsRouter)
   api.use('/public', publicRoomTypesRouter)
   api.use('/auth', authRouter)
   api.use('/admin', adminRouter)

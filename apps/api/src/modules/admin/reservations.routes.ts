@@ -13,6 +13,7 @@ import {
 } from '../../http/idempotency.ts'
 import { parseWith } from '../../http/validation.ts'
 import { resolveHotelId } from '../../http/scope.ts'
+import { withTransaction } from '../../db/index.ts'
 import {
   cancelReservation,
   checkIn,
@@ -71,8 +72,15 @@ interface IdempotentOutcome {
 
 /**
  * 写动作的幂等包装。
- * 同员工 + 方法 + 路径 + 键且内容一致时原样回放原状态码与响应体；
+ * 同员工 + 同门店 + 方法 + 路径 + 键且内容一致时原样回放原状态码与响应体；
  * 内容不同由 findIdempotent 抛出 409 IDEMPOTENCY_CONFLICT；只缓存 2xx 成功响应。
+ *
+ * 门店作用域用 resolveHotelId 解析（ops_admin 带 hotelId 时按该店，其他角色按本店），
+ * 因此切店后同一个键不会回放另一家门店的旧结果。
+ *
+ * 业务写入与幂等记录必须在同一个事务里提交：handler 内部的 withTransaction 是嵌套调用，
+ * 由这里的 withTransaction 统一提交。幂等记录写失败时整笔回滚，
+ * 不会出现「预订已落库但没记住幂等键」导致同键重试再下一单的情况。
  */
 function idempotentAction(
   handler: (req: Request, res: Response) => IdempotentOutcome,
@@ -83,8 +91,9 @@ function idempotentAction(
       const path = idempotencyPath(req)
       const hash = requestHash(req.body ?? null)
       const staffId = getAuth(res).staff.id
+      const hotelId = resolveHotelId(res, req)
 
-      const replayed = findIdempotent(staffId, req.method, path, key, hash)
+      const replayed = findIdempotent(staffId, hotelId, req.method, path, key, hash)
       if (replayed) {
         // 幂等回放不重复写审计日志
         res.locals.auditSkip = true
@@ -92,10 +101,23 @@ function idempotentAction(
         return
       }
 
-      const outcome = handler(req, res)
-      if (outcome.status >= 200 && outcome.status < 300) {
-        saveIdempotent(staffId, req.method, path, key, hash, outcome.status, outcome.body)
-      }
+      // 整体成功后才发送响应：任一步失败（含幂等记录写入）都由最外层回滚
+      const outcome = withTransaction(() => {
+        const result = handler(req, res)
+        if (result.status >= 200 && result.status < 300) {
+          saveIdempotent(
+            staffId,
+            hotelId,
+            req.method,
+            path,
+            key,
+            hash,
+            result.status,
+            result.body,
+          )
+        }
+        return result
+      })
       res.status(outcome.status).json(outcome.body)
     } catch (error) {
       next(error)

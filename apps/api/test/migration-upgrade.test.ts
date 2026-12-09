@@ -135,7 +135,11 @@ describe('迁移执行器与老库升级', () => {
       import('../src/db/index.ts'),
     ])
     const executed = runMigrations()
-    assert.deepEqual(executed, ['004_multi_hotel.sql', '005_hotel_scoped_unique.sql'])
+    assert.deepEqual(executed, [
+      '004_multi_hotel.sql',
+      '005_hotel_scoped_unique.sql',
+      '006_idempotency_hotel.sql',
+    ])
 
     const db = getDb()
     // 旧数据的门店归属被默认值回填

@@ -674,9 +674,22 @@ describe('多门店数据隔离', () => {
     assert.equal(duplicateStaffMain.status, 409)
     assert.equal(duplicateStaffMain.body.code, 'DUPLICATE_RESOURCE')
 
-    // 同名账号不影响登录：仍按密码命中本店账号
+    // 同名账号跨店存在：未指定门店返回 400，指定门店后只在该店校验并命中本店账号
+    const ambiguous = await createClient(baseUrl).request<ErrorBody & {
+      fieldErrors?: Record<string, string>
+    }>('POST', '/auth/login', {
+      body: { username: 'manager', password: 'Manager@2026' },
+      csrf: false,
+    })
+    assert.equal(ambiguous.status, 400)
+    assert.equal(ambiguous.body.code, 'VALIDATION_ERROR')
+    assert.equal(ambiguous.body.fieldErrors?.hotelId, '该账号在多家门店存在，请选择门店')
+
     const relogin = createClient(baseUrl)
-    const session = await login(relogin, 'manager', 'Manager@2026')
+    const session = await relogin.request<SessionBody>('POST', '/auth/login', {
+      body: { username: 'manager', password: 'Manager@2026', hotelId: MAIN },
+      csrf: false,
+    })
     assert.equal(session.status, 200)
     assert.equal(session.body.user.hotelId, MAIN)
   })

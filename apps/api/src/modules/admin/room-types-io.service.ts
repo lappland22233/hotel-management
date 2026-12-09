@@ -237,6 +237,23 @@ function parseRow(row: ImportRow, columns: Map<RoomTypeCsvColumn, number>): RowP
 
 interface RoomTypeKeyRow {
   id: string
+  enabled: number
+}
+
+/**
+ * 该房型是否还有 `reserved` / `checked_in` 的预订。
+ * 与 `PATCH /admin/room-types/:id` 的停用校验同一口径：有未完成的预订或入住时不能停用。
+ */
+function hasActiveReservations(db: DatabaseSync, roomTypeId: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT EXISTS (
+         SELECT 1 FROM reservations
+          WHERE room_type_id = ? AND status IN ('reserved', 'checked_in')
+       ) AS found`,
+    )
+    .get(roomTypeId) as { found: number }
+  return row.found === 1
 }
 
 /**
@@ -245,6 +262,10 @@ interface RoomTypeKeyRow {
  *
  * 名称在门店内唯一（UNIQUE (hotel_id, name)），所以改名撞到同店另一房型时
  * 该行按非法处理并跳过，避免整批导入因为一条冲突而回滚。
+ *
+ * 停用校验与编辑接口一致：某行把 `enabled` 从 true 改成 false，而该房型还有
+ * `reserved` / `checked_in` 的预订时，整行跳过（`skipped` +1、记入 `errors`），
+ * 其余字段也不做部分写入，避免出现「名字改了但没停用」的半截状态。
  */
 function applyRows(
   db: DatabaseSync,
@@ -254,8 +275,8 @@ function applyRows(
 ): ImportResult {
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, errors: [] }
 
-  const findById = db.prepare('SELECT id FROM room_types WHERE hotel_id = ? AND id = ?')
-  const findByName = db.prepare('SELECT id FROM room_types WHERE hotel_id = ? AND name = ?')
+  const findById = db.prepare('SELECT id, enabled FROM room_types WHERE hotel_id = ? AND id = ?')
+  const findByName = db.prepare('SELECT id, enabled FROM room_types WHERE hotel_id = ? AND name = ?')
   const insert = db.prepare(
     `INSERT INTO room_types (
        id, hotel_id, name, description, bed_type, capacity, amenities, image_urls,
@@ -279,25 +300,34 @@ function applyRows(
     const values = parsed.values
 
     // 先按 id 匹配本门店已有房型；id 为空或不存在时退回按 name 匹配
-    let targetId: string | undefined
+    let target: RoomTypeKeyRow | undefined
     if (values.id !== '') {
-      const byId = findById.get(hotelId, values.id) as RoomTypeKeyRow | undefined
-      targetId = byId?.id
+      target = findById.get(hotelId, values.id) as RoomTypeKeyRow | undefined
     }
-    if (targetId === undefined) {
-      const byName = findByName.get(hotelId, values.name) as RoomTypeKeyRow | undefined
-      targetId = byName?.id
+    if (target === undefined) {
+      target = findByName.get(hotelId, values.name) as RoomTypeKeyRow | undefined
     }
 
     const nameOwner = findByName.get(hotelId, values.name) as RoomTypeKeyRow | undefined
-    if (nameOwner !== undefined && nameOwner.id !== targetId) {
+    if (nameOwner !== undefined && nameOwner.id !== target?.id) {
       result.skipped += 1
       result.errors.push({ line: row.line, message: '该房型名称在本店已存在' })
       continue
     }
 
+    if (
+      target !== undefined &&
+      target.enabled === 1 &&
+      !values.enabled &&
+      hasActiveReservations(db, target.id)
+    ) {
+      result.skipped += 1
+      result.errors.push({ line: row.line, message: '仍有未完成的预订或入住，不能停用' })
+      continue
+    }
+
     const timestamp = nowIso()
-    if (targetId === undefined) {
+    if (target === undefined) {
       insert.run(
         randomUUID(),
         hotelId,
@@ -328,7 +358,7 @@ function applyRows(
       values.currency,
       values.enabled ? 1 : 0,
       timestamp,
-      targetId,
+      target.id,
       hotelId,
     )
     result.updated += 1

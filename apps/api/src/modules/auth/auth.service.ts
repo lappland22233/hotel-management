@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { config } from '../../config.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
+import { findHotel } from '../../db/hotels.ts'
 import { hashPassword, verifyPassword } from '../../lib/password.ts'
 import { errors } from '../../http/errors.ts'
 import { purgeExpiredSessions } from '../../http/auth.ts'
@@ -120,11 +121,35 @@ export function toSessionUser(staff: StaffIdentity): SessionUser {
  * 失败统一返回 INVALID_CREDENTIALS，不区分账号不存在、密码错误与账号停用。
  *
  * 账号只在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, username)），所以同一账号名
- * 可能来自多家门店。这里按创建时间依次校验密码，取第一个「密码匹配且启用」的账号，
- * 既保证结果稳定，也不会因为别家门店存在同名账号而让本人登录失败。
+ * 可能来自多家门店：
+ * - 未提供 `hotelId` 且同名账号跨店存在时返回 400 `VALIDATION_ERROR`
+ *   （`fieldErrors.hotelId`），由前端让用户选门店，而不是按创建时间猜一家；
+ * - 提供了 `hotelId` 时只在该门店查账号，账号不在该门店仍返回 401，不泄露账号分布；
+ * - 门店本身不存在返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
  */
-export function authenticate(username: string, password: string): IssuedSession {
+export function authenticate(
+  username: string,
+  password: string,
+  hotelId?: string,
+): IssuedSession {
   purgeExpiredSessions()
+
+  if (hotelId !== undefined) {
+    if (findHotel(hotelId) === undefined) {
+      throw errors.validation('未找到该门店，请重新选择', {
+        hotelId: '未找到该门店，请重新选择',
+      })
+    }
+    const scoped = getDb()
+      .prepare(
+        `SELECT id, username, display_name, role, password_hash, enabled, hotel_id
+           FROM staff
+          WHERE username = ? AND hotel_id = ?
+          ORDER BY created_at ASC, id ASC`,
+      )
+      .all(username, hotelId) as unknown as LoginRow[]
+    return signIn(scoped, password)
+  }
 
   const rows = getDb()
     .prepare(
@@ -135,6 +160,19 @@ export function authenticate(username: string, password: string): IssuedSession 
     )
     .all(username) as unknown as LoginRow[]
 
+  const hotels = new Set(rows.map((row) => row.hotel_id))
+  if (hotels.size > 1) {
+    // 停用账号也计入判断：否则「是否返回 400」会泄露哪家门店有启用中的同名账号
+    throw errors.validation('该账号在多家门店存在，请选择门店', {
+      hotelId: '该账号在多家门店存在，请选择门店',
+    })
+  }
+
+  return signIn(rows, password)
+}
+
+/** 在给定的同名账号集合里按密码命中一个启用的账号并建立会话。 */
+function signIn(rows: readonly LoginRow[], password: string): IssuedSession {
   if (rows.length === 0) {
     verifyPassword(password, decoyHash())
     throw errors.invalidCredentials()

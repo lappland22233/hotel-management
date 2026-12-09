@@ -4,7 +4,9 @@ import { nightDates } from '../../lib/date.ts'
 /**
  * 库存与占用计算。
  *
- * 首版不建库存表：某房型在某个房晚的可售量 = 该房型在本门店的启用房间数 − 该晚重叠的有效预订数。
+ * 首版不建库存表：某房型在某个房晚的可售量 = 该房型在本门店的可实际入住房间数 − 该晚重叠的有效预订数。
+ * 「可实际入住」= 启用且非维修：维修中的房间无法办理入住，不能计入可售库存，
+ * 否则门户会显示可售、下单成功，到店才 409。
  * 有效预订指 reserved 与 checked_in；已取消、已退房不占库存。
  * 所有统计都带 hotel_id 条件，否则多门店会串用库存（同名房型在不同门店互不影响）。
  * 所有调用方都在事务内进行「校验 + 写入」，避免并发超卖。
@@ -14,13 +16,28 @@ interface OverlapRow {
   checkout_date: string
 }
 
-/** 某门店内某房型的启用房间数。 */
-export function countEnabledRooms(roomTypeId: string, hotelId: string): number {
-  const row = getDb()
-    .prepare(
-      'SELECT COUNT(*) AS count FROM rooms WHERE room_type_id = ? AND hotel_id = ? AND enabled = 1',
-    )
-    .get(roomTypeId, hotelId) as { count: number }
+/**
+ * 某门店内某房型的可实际入住房间数（`enabled = 1` 且未维修）。
+ * 排除维修中的房间，保证可售库存与「真的能住进去」一致。
+ * `excludeRoomId` 用于预演变更后的房量：把即将退出可售库存的房间先扣掉。
+ */
+export function countUsableRooms(
+  roomTypeId: string,
+  hotelId: string,
+  excludeRoomId?: string,
+): number {
+  const params: Array<string | number> = [roomTypeId, hotelId]
+  let sql = `SELECT COUNT(*) AS count
+               FROM rooms
+              WHERE room_type_id = ?
+                AND hotel_id = ?
+                AND enabled = 1
+                AND maintenance = 0`
+  if (excludeRoomId !== undefined) {
+    sql += ' AND id <> ?'
+    params.push(excludeRoomId)
+  }
+  const row = getDb().prepare(sql).get(...params) as { count: number }
   return row.count
 }
 
@@ -46,7 +63,10 @@ function overlappingTypeReservations(
   return getDb().prepare(sql).all(...params) as unknown as OverlapRow[]
 }
 
-/** 房型在本门店、区间内每晚是否都还有可售量。 */
+/**
+ * 房型在本门店、区间内每晚是否都还有可售量。
+ * 口径为「可实际入住的房量」：维修中的房间不贡献库存。
+ */
 export function isRoomTypeAvailable(
   roomTypeId: string,
   hotelId: string,
@@ -54,7 +74,7 @@ export function isRoomTypeAvailable(
   checkoutDate: string,
   excludeReservationId?: string,
 ): boolean {
-  const capacity = countEnabledRooms(roomTypeId, hotelId)
+  const capacity = countUsableRooms(roomTypeId, hotelId)
   if (capacity <= 0) {
     return false
   }
@@ -83,7 +103,35 @@ export function isRoomTypeAvailable(
   return true
 }
 
-/** 指定房间在区间内是否没有其他预订或入住占用（房间与门店需一致）。 */
+/**
+ * 该房间是否存在其他未退房的在住记录（`status='checked_in'`），**不比较日期**。
+ *
+ * 前一位客人到期未退房时，后续「日期不重叠」的预订仍然不能住进同一间房；
+ * 只按日期区间判断会留下两条 checked_in，所以这里单独做一次在住检查。
+ */
+export function hasOccupyingStay(
+  roomId: string,
+  hotelId: string,
+  excludeReservationId?: string,
+): boolean {
+  const params: Array<string | number> = [roomId, hotelId]
+  let sql = `SELECT COUNT(*) AS count
+               FROM reservations
+              WHERE room_id = ?
+                AND hotel_id = ?
+                AND status = 'checked_in'`
+  if (excludeReservationId) {
+    sql += ' AND id <> ?'
+    params.push(excludeReservationId)
+  }
+  const row = getDb().prepare(sql).get(...params) as { count: number }
+  return row.count > 0
+}
+
+/**
+ * 指定房间在区间内是否没有其他预订或入住占用（房间与门店需一致）。
+ * 只要还有其他未退房的在住记录就直接判定不可用，不看日期；随后再做常规的日期重叠检查。
+ */
 export function isRoomFree(
   roomId: string,
   hotelId: string,
@@ -91,6 +139,10 @@ export function isRoomFree(
   checkoutDate: string,
   excludeReservationId?: string,
 ): boolean {
+  if (hasOccupyingStay(roomId, hotelId, excludeReservationId)) {
+    return false
+  }
+
   const params: Array<string | number> = [roomId, hotelId, checkoutDate, checkinDate]
   let sql = `SELECT COUNT(*) AS count
                FROM reservations

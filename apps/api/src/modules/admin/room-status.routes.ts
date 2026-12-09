@@ -41,8 +41,11 @@ interface RoomStatusRow {
 /**
  * 房态看板。
  * 状态优先级严格为：维修中 > 入住中 > 已预订 > 待清洁 > 可用。
- * 只返回本次门店范围内的启用房间；占用按所查日期与房晚区间计算，
- * 预订子查询额外限制 v.hotel_id = r.hotel_id，避免把其它门店的预订算到本店房间上。
+ * 只返回本次门店范围内的启用房间；`occupied` 只要求「已入住且入住日不晚于查询日」，
+ * 不看离店日：客人到期未退房时房间在查询日仍应显示入住中，
+ * 否则看板会把它显示成可售/已预订，掩盖真实占用。
+ * `reserved` 仍按房晚区间计算，预订子查询额外限制 v.hotel_id = r.hotel_id，
+ * 避免把其它门店的预订算到本店房间上。
  */
 export const adminRoomStatusRouter: Router = Router()
 
@@ -52,7 +55,7 @@ adminRoomStatusRouter.get('/room-status', requirePermission('room:view'), (req, 
   const date = query.date
   const hotelId = resolveHotelId(res, req)
 
-  const innerParams: Array<string | number> = [date, date, date, date]
+  const innerParams: Array<string | number> = [date, date, date]
   let innerWhere = 'WHERE r.enabled = 1 AND r.hotel_id = ?'
   innerParams.push(hotelId)
   if (query.roomTypeId !== undefined) {
@@ -71,7 +74,7 @@ adminRoomStatusRouter.get('/room-status', requirePermission('room:view'), (req, 
         WHEN EXISTS (
           SELECT 1 FROM reservations v
            WHERE v.room_id = r.id AND v.hotel_id = r.hotel_id AND v.status = 'checked_in'
-             AND v.checkin_date <= ? AND v.checkout_date > ?
+             AND v.checkin_date <= ?
         ) THEN 'occupied'
         WHEN EXISTS (
           SELECT 1 FROM reservations v

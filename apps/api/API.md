@@ -80,7 +80,7 @@ interface PublicRoomType {
 ```
 
 - 只返回已启用、满足人数条件的房型。未启用或不匹配的房型详情返回 404，列表从结果中剔除。不含符合条件房型时列表为 200、`items: []`、`total: 0`。
-- 提供日期时，`available` 是必填布尔值，表示该房型能否覆盖所选全部房晚。售罄房型保留在匹配结果中并返回 `false`。查询未提供日期时省略 `available`。
+- 提供日期时，`available` 是必填布尔值，表示该房型能否覆盖所选全部房晚。售罄房型保留在匹配结果中并返回 `false`。查询未提供日期时省略 `available`。可售量只按「已启用且未维修」的房间统计：维修中的房间无法入住，不计入库存，因此房型下所有房间都在维修时 `available` 为 `false`、下单返回 409 `INVENTORY_CONFLICT`。
 - `amenities`、`imageUrls` 始终是字符串数组，允许空数组。首张图片可作为封面。公开响应只包含上述字段，房号、剩余房量、住客及员工资料属于内部数据。
 - `nightlyRateCents` 和 `currency` 均位于房型对象顶层。「每晚」由字段语义确定。前端可按所选房晚估算总价，所选入住区间只是估算区间。首版没有价格有效期、分日价格或锁价接口。
 - 酒店简介和联系方式由门户静态配置。首版公开 API 范围为上述两个房型查询。
@@ -113,7 +113,7 @@ interface PublicRoomType {
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
-| `POST /auth/login` | `{ username: string, password: string }`，两项均必填 | 200，设置会话 Cookie，返回 `Session` |
+| `POST /auth/login` | `{ username: string, password: string, hotelId?: string }`，账号密码必填 | 200，设置会话 Cookie，返回 `Session` |
 | `GET /auth/session` | 有效会话 Cookie | 200，返回 `Session` |
 | `POST /auth/logout` | 有效会话 Cookie 和 `X-CSRF-Token`，无请求体 | 204，注销服务端会话并清除 Cookie |
 
@@ -194,8 +194,8 @@ type RoomStatusItem = Pick<Room, 'roomNumber' | 'roomTypeId' | 'floor'> & {
 ```
 
 - `capacity` 是正整数。房型创建时，省略的描述为 `""`，设施和图片分别为空数组。房号唯一。新房间默认 `maintenance: false`、`cleaningStatus: "clean"`，清洁状态由业务操作更新。
-- 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。占用按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
-- 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`。
+- 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。入住中只要求「已入住且入住日不晚于查询日」，不看离店日：客人到期未退房时该房间在查询日仍显示入住中；已预订按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
+- 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`；停用或置维修（`enabled: false`、`maintenance: true`）后该房型剩余可用房量（已启用且未维修）小于未分房的 `reserved` 预订数时，同样返回 409 `INVALID_STATE`，避免已售库存无法入住。
 
 ### 预订与入住
 
@@ -229,8 +229,8 @@ type Reservation = ReservationSummary & {
 ```
 
 - 新建预订为 `reserved`，`roomId` 为 `null`，在入住时绑定房间。状态只允许 `reserved → checked_in → checked_out` 或 `reserved → cancelled`。只有 `reserved` 可修改。办理动作由服务端记录员工 ID 与时间，列表省略电话，详情及写响应按权限返回联系人信息。
-- 创建、修改和取消预订时在事务内调整对应日期的房型库存。入住时校验房型、日期、房间启用、清洁、维修及重叠占用。退房和房间设为待清洁在同一事务完成。并发请求不能重复占用同一库存或房间。
-- 新建预订、取消、入住和退房须发送 `Idempotency-Key`。缺少该头返回 400 `VALIDATION_ERROR`。前端一次业务提交生成一个键，网络重试复用该键。服务端在同一员工、方法及具体路径下保证同键同内容只提交一次，并返回已提交的原状态码和响应体。已有键用于不同内容时返回 `IDEMPOTENCY_CONFLICT`。修正表单后发起新操作使用新键。
+- 创建、修改和取消预订时在事务内调整对应日期的房型库存。入住时校验房型、日期、房间启用、清洁、维修及重叠占用；同一房间只要还有其他未退房的在住记录就不能再办理入住（与日期区间是否重叠无关），返回 409 `ROOM_UNAVAILABLE`。退房和房间设为待清洁在同一事务完成。并发请求不能重复占用同一库存或房间。
+- 新建预订、取消、入住和退房须发送 `Idempotency-Key`。缺少该头返回 400 `VALIDATION_ERROR`。前端一次业务提交生成一个键，网络重试复用该键。服务端在同一员工、**同一门店**、方法及具体路径下保证同键同内容只提交一次，并返回已提交的原状态码和响应体。已有键用于不同内容时返回 `IDEMPOTENCY_CONFLICT`。修正表单后发起新操作使用新键。幂等记录与业务写入在同一事务内提交：任一步失败整体回滚，不会出现业务已落库而幂等键未记录、同键重试又下一单的情况。切换门店后同一键属于新的作用域，不会回放另一家门店的旧结果。
 
 ### 员工
 
@@ -276,6 +276,7 @@ interface AuditLog {
 - `room_types`、`rooms`、`reservations`、`staff` 均带 `hotelId`。普通员工的所有查询与写入自动限定为所属酒店，跨店资源一律返回 404（不泄露存在性）。
 - 管理接口统一接受可选查询参数 `hotelId`：`ops_admin` 用它切换门店；其他角色传入会被忽略并按本店处理。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
+- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`：省略且同名账号存在于多家门店时返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）；提供 `hotelId` 时只在该门店校验，账号不存在仍返回 401 `INVALID_CREDENTIALS`，不泄露账号分布。
 
 ```ts
 interface Hotel {
@@ -292,6 +293,7 @@ interface Hotel {
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /admin/hotels` | `hotel:view`（全部员工） | 返回 `{ items: Hotel[] }`；普通员工只含所属酒店；`ops_admin` 含全部，用于切换 |
+| `GET /public/hotels` | 公开 | 返回 `{ items: Array<{ id: string; name: string }> }`，仅启用门店；登录页用于选择门店 |
 | `POST /admin/hotels` | `hotel:manage`（运维） | `HotelInput`，`id` 由服务端生成 |
 | `PATCH /admin/hotels/:id` | `hotel:manage`（运维） | `Partial<HotelInput>`，停用最后一家门店返回 409 |
 
@@ -340,12 +342,15 @@ interface RevenueReport {
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /admin/reports/revenue` | `report:view` | 必填 `from`、`to`（含边界，最长 366 天）；可选 `displayCurrency` |
+| `GET /admin/reports/revenue` | `report:view` | 必填 `from`、`to`（含边界，含首尾不超过 366 天）；可选 `displayCurrency` |
 | `GET /admin/reports/revenue/export` | `report:view` | 同上参数 + `format=csv`，返回 `text/csv; charset=utf-8`（含 BOM） |
 
-- 收入口径：`reserved`、`checked_in`、`checked_out` 的预订按房晚计入；`cancelled` 不计。每个房晚的金额取该房型当前的 `nightlyRateCents`，区间按入住日裁剪到 `[from, to)`。
+- 收入口径：`reserved`、`checked_in`、`checked_out` 的预订按房晚计入；`cancelled` 不计。每个房晚的金额取该房型当前的 `nightlyRateCents`，区间按入住日裁剪到 `[from, to]`（含尾：`to` 当天计入，跨出 `to` 的预订只计到 `to` 当天）。
+- `byDate` 输出 `from` 到 `to` 的每一天（含 `to`）；`from === to` 合法，返回当天数据。
+- **币种折算**：房型的 `currency` 可能不同于门店本币。计算时先将每笔金额折算到本币：`amountBase = amount / ratePerCny(currency)`，其中 `ratePerCny('CNY') = 1`；`byDate`、`byRoomType`、`totalCents` 一律是**本币分**。`displayCurrency` 再按 `amountTarget = amountBase * ratePerCny(target)` 从本币换算。
+- 若某房型币种缺少汇率，不得按 1:1 计入：整个报表返回 400 `VALIDATION_ERROR`，`message` 指出缺失的币种；不允许静默算错。
 - `totalCents = byDate` 之和 = `byRoomType` 之和；`nights` 为房晚数，不是间夜单价。
-- 起始日晚于截止日、区间超过 366 天返回 400。
+- 起始日晚于截止日返回 400；区间含首尾超过 366 天返回 400（含首尾 366 天合法，367 天不合法）。
 
 ### 房型数据导入导出
 
@@ -371,7 +376,7 @@ interface ImportResult {
 - `POST /admin/staff/invites`（`staff:manage`）：`{ role: StaffRole, hotelId?: string }`，生成一次性邀请码，24 小时有效，返回 201 `Invite`。经理不能签发 `ops_admin` 邀请；`hotelId` 缺省为签发人本店，经理传入其它门店返回 404（按「本店内无此门店」处理，不泄露存在性）。
 - `GET /admin/staff/invites`（`staff:manage`）：返回未使用且未过期的邀请数组（`Invite[]`，不分页），便于复制与撤销。经理只看到本店且不含 `ops_admin`。
 - `POST /auth/register`（公开）：`{ inviteCode, username, password, displayName }` → 201 `Session`，账号角色与门店取自邀请码，邀请码随即失效。密码只要求非空。账号在邀请码所属门店内唯一，冲突返回 409 `DUPLICATE_RESOURCE`；邀请码无效、已用或过期返回 400 `VALIDATION_ERROR`（`fieldErrors.inviteCode`）。
-- `POST /auth/password-reset/request`（公开）：`{ username }` → 202 无正文，避免枚举账号。开发环境额外返回 `{ devToken }` 便于本地调试，生产不返回；不通过邮件发送。同一 `IP|username` 5 次 / 5 分钟，超出返回 429 与 `Retry-After`。
+- `POST /auth/password-reset/request`（公开）：`{ username }` → 202，响应体 `{ delivery: 'dev-token' | 'unavailable', devToken?: string }`，避免枚举账号。仅当 `PASSWORD_RESET_DEV_TOKEN=true` 且 `NODE_ENV !== 'production'` 时 `delivery='dev-token'` 并返回 `devToken`（账号不存在时也返回一个随机无效令牌，保持响应一致）；其余环境 `delivery='unavailable'`，表示需由门店经理或运维管理员协助重置，**不得**向前端承诺「已发送」。同一 `IP|username` 5 次 / 5 分钟，超出返回 429 与 `Retry-After`。
 - `POST /auth/password-reset/confirm`（公开）：`{ username, token, password }` → 204，令牌一次性、15 分钟有效；改密后该员工所有会话失效。任何失败统一 400 `VALIDATION_ERROR`，不区分原因。
 - 这三个公开写接口都校验请求来源（`assertSameOrigin`），`/auth/register` 与找回密码此时没有会话，因此不要求 CSRF 令牌。
 

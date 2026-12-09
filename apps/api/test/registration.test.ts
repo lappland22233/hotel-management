@@ -36,6 +36,7 @@ interface SessionBody {
 }
 
 interface SessionEnvelope {
+  delivery?: 'dev-token' | 'unavailable'
   devToken?: string
 }
 
@@ -100,6 +101,10 @@ describe('注册、邀请与找回密码', () => {
 
   before(async () => {
     dir = prepareEnv()
+    // 找回密码的 devToken 通道默认关闭（见 config.passwordResetDevToken），
+    // 这里显式开启，用于验证令牌从获取到改密的完整流程；默认配置的行为见
+    // password-reset-policy.test.ts。
+    process.env.PASSWORD_RESET_DEV_TOKEN = 'true'
     const [{ createApp }, { runMigrations }, { seedDemoData }, db] = await Promise.all([
       import('../src/app.ts'),
       import('../src/db/migrate.ts'),
@@ -282,7 +287,7 @@ describe('注册、邀请与找回密码', () => {
     assert.equal(rejected.body.code, 'VALIDATION_ERROR')
   })
 
-  test('找回密码 request：202，非生产环境返回 devToken，账号不存在也不枚举', async () => {
+  test('找回密码 request：202，显式开启调试通道时返回 delivery=dev-token，账号不存在也不枚举', async () => {
     const invite = await createInvite(manager, 'front_desk')
     const created = await register(createClient(baseUrl), invite.code, 'reset-user', 'OldPass@1')
     assert.equal(created.status, 201)
@@ -292,7 +297,8 @@ describe('注册、邀请与找回密码', () => {
       body: { username: 'reset-user' },
     })
     assert.equal(response.status, 202)
-    assert.ok(response.body.devToken, '非生产环境返回 devToken')
+    assert.equal(response.body.delivery, 'dev-token', '显式开启调试通道时才回令牌')
+    assert.ok(response.body.devToken, '调试通道返回 devToken')
     assert.equal(response.body.devToken?.length, 43, '32 字节 base64url')
 
     const ghost = await anonymous.request<SessionEnvelope>('POST', '/auth/password-reset/request', {
@@ -300,7 +306,20 @@ describe('注册、邀请与找回密码', () => {
       body: { username: 'no-such-user' },
     })
     assert.equal(ghost.status, 202, '账号不存在返回同样的状态码')
-    assert.equal(ghost.body?.devToken, undefined, '不存在的账号不发令牌')
+    assert.equal(ghost.body.delivery, 'dev-token', '账号不存在也返回同样的交付方式')
+    assert.deepEqual(
+      Object.keys(ghost.body).sort(),
+      Object.keys(response.body).sort(),
+      '不存在的账号与存在的账号响应形状一致',
+    )
+    assert.equal(ghost.body.devToken?.length, 43, '账号不存在时给一个随机无效令牌')
+    assert.notEqual(ghost.body.devToken, response.body.devToken, '随机令牌不应与真实令牌相同')
+
+    const ghostConfirm = await anonymous.request<ErrorBody>('POST', '/auth/password-reset/confirm', {
+      csrf: false,
+      body: { username: 'no-such-user', token: ghost.body.devToken, password: 'Ghost@2026' },
+    })
+    assert.equal(ghostConfirm.status, 400, '随机令牌必然无法用于改密')
 
     const missing = await anonymous.request<ErrorBody>('POST', '/auth/password-reset/request', {
       csrf: false,

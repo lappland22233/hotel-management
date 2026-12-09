@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto'
+
 import { Router } from 'express'
 import { z } from 'zod'
 
+import { config } from '../../config.ts'
 import {
   assertSameOrigin,
   clearSessionCookie,
@@ -18,9 +21,15 @@ import type { IssuedSession } from './auth.service.ts'
 import { confirmPasswordReset, createPasswordReset } from './password-reset.service.ts'
 import { registerWithInvite } from './registration.service.ts'
 
+/**
+ * 登录请求体。
+ * `hotelId` 可选：账号只在门店内唯一，同名账号可能存在于多家门店（见 005 迁移），
+ * 此时必须由调用方指定门店；门店选择项来自 `GET /public/hotels`。
+ */
 const loginSchema = z.strictObject({
   username: z.string().trim().min(1, '请输入账号').max(100, '账号过长'),
   password: z.string().min(1, '请输入密码').max(200, '密码过长'),
+  hotelId: z.string().trim().min(1, '门店标识不能为空').max(200, '内容过长').optional(),
 })
 
 /**
@@ -55,6 +64,17 @@ function rateLimitKey(ip: string | undefined, username: string): string {
   return `${ip ?? 'unknown'}|${username.toLowerCase()}`
 }
 
+/**
+ * 找回密码第一步的交付方式。
+ * `dev-token` 只用于本地调试（直接回令牌），`unavailable` 表示当前没有交付渠道。
+ */
+type PasswordResetDelivery = 'dev-token' | 'unavailable'
+
+/** 调试令牌通道：必须显式开启（默认关闭）且不是生产环境。 */
+function passwordResetDevTokenEnabled(): boolean {
+  return config.passwordResetDevToken && process.env.NODE_ENV !== 'production'
+}
+
 /** 员工认证：登录、会话恢复与退出。 */
 export const authRouter: Router = Router()
 
@@ -68,16 +88,21 @@ authRouter.post('/login', (req, res) => {
     throw errors.rateLimited(retryAfterSeconds)
   }
 
-  const session = login(input.username, input.password, key)
+  const session = login(input.username, input.password, key, input.hotelId)
   res.setHeader('Cache-Control', 'no-store')
   setSessionCookie(res, session.sessionId, new Date(session.expiresAt))
   res.status(200).json({ user: session.user, csrfToken: session.csrfToken })
 })
 
 /** 只在凭据错误时计一次失败，业务错误不应影响限流窗口。 */
-function login(username: string, password: string, key: string): IssuedSession {
+function login(
+  username: string,
+  password: string,
+  key: string,
+  hotelId: string | undefined,
+): IssuedSession {
   try {
-    const session = authenticate(username, password)
+    const session = authenticate(username, password, hotelId)
     loginRateLimiter.reset(key)
     return session
   } catch (error) {
@@ -114,10 +139,13 @@ authRouter.post('/register', (req, res) => {
 })
 
 /**
- * 找回密码第一步（公开）：无论账号是否存在都返回 202。
+ * 找回密码第一步（公开）：无论账号是否存在都返回 202 与同形的响应体。
  *
- * 生产环境返回空正文；非生产环境额外返回 `{ devToken }` 便于本地调试
- * （状态码仍是 202，不因为多带一个字段而改变语义）。
+ * 生产环境没有交付渠道，因此默认 `delivery: 'unavailable'`（由门店经理或运维
+ * 管理员协助重置），不返回任何令牌；只有 `PASSWORD_RESET_DEV_TOKEN=true` 且非生产
+ * 环境才返回 `delivery: 'dev-token'` 与 `devToken`。账号不存在时同样返回一个随机
+ * 令牌，两个分支的形状、状态码与字段保持一致，避免账号枚举。
+ *
  * 限流用独立计数器，按「IP|username」5 次 / 5 分钟。
  */
 authRouter.post('/password-reset/request', (req, res) => {
@@ -132,14 +160,20 @@ authRouter.post('/password-reset/request', (req, res) => {
   // 每一次请求都计数：只在「账号存在」时计数会让响应时间/次数差异泄露账号是否存在
   passwordResetRateLimiter.recordFailure(key)
 
+  // 账号不存在时 createPasswordReset 返回 null：仍然照常走完流程，只是不发令牌
   const devToken = createPasswordReset(input.username)
   res.setHeader('Cache-Control', 'no-store')
   res.status(202)
-  if (devToken !== null && process.env.NODE_ENV !== 'production') {
-    res.json({ devToken })
+
+  if (!passwordResetDevTokenEnabled()) {
+    res.json({ delivery: 'unavailable' satisfies PasswordResetDelivery })
     return
   }
-  res.end()
+  res.json({
+    delivery: 'dev-token' satisfies PasswordResetDelivery,
+    // 账号不存在时给一个随机无效令牌：形状与真实账号完全一致，且必然无法用于 confirm
+    devToken: devToken ?? randomBytes(32).toString('base64url'),
+  })
 })
 
 /** 找回密码第二步（公开）：令牌一次性、15 分钟有效；任何失败都是同一个 400。 */

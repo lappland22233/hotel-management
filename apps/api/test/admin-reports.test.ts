@@ -85,6 +85,10 @@ describe('营收报表与导出', () => {
   // W2：用来验证跨边界裁剪
   const W2_START = 210
   const W2_END = 213
+  // W3：单日区间（from === to）的用例
+  const W3_START = 600
+  // 跨月边界用例的起点（取其所在月份的月末日作为 to）
+  const W_MONTH = 620
 
   const KING_RATE = 68_000
   const TWIN_RATE = 78_000
@@ -92,6 +96,15 @@ describe('营收报表与导出', () => {
 
   function day(offset: number): string {
     return addDays(today, offset)
+  }
+
+  /** `offset` 之后（含当天）第一个「月末日」，用来构造跨月边界的用例。 */
+  function firstMonthEndAfter(offset: number): string {
+    let date = day(offset)
+    while (addDays(date, 1).slice(8, 10) !== '01') {
+      date = addDays(date, 1)
+    }
+    return date
   }
 
   async function signIn(username: string, password: string): Promise<Client> {
@@ -171,6 +184,9 @@ describe('营收报表与导出', () => {
     // W2：两条都跨出了窗口左/右边界
     await createReservation(manager, 'deluxe-king', day(W2_START - 2), day(W2_START + 1))
     await createReservation(manager, 'family-room', day(W2_START + 2), day(W2_START + 6))
+
+    // W3：单日区间用例，2 晚（占用 W3_START 与 W3_START + 1）
+    await createReservation(manager, 'deluxe-king', day(W3_START), day(W3_START + 2))
   })
 
   after(async () => {
@@ -191,10 +207,11 @@ describe('营收报表与导出', () => {
     assert.equal(report.reservations, 2, '已取消的预订不计入条数')
     assert.equal(report.totalCents, 292_000)
 
-    // 按日：窗口内每天都要出现，无房晚的日期为 0
+    // 按日：含尾区间 [from, to] 的每一天都要出现，无房晚的日期为 0
     assert.deepEqual(
       report.byDate.map((entry) => entry.date),
-      [day(W1_START), day(W1_START + 1), day(W1_START + 2)],
+      [day(W1_START), day(W1_START + 1), day(W1_START + 2), day(W1_END)],
+      'byDate 覆盖 from 到 to 的每一天（含 to）',
     )
     const byDate = new Map(report.byDate.map((entry) => [entry.date, entry]))
     assert.equal(byDate.get(day(W1_START))?.nights, 1)
@@ -203,6 +220,8 @@ describe('营收报表与导出', () => {
     assert.equal(byDate.get(day(W1_START + 1))?.amountCents, KING_RATE + TWIN_RATE)
     assert.equal(byDate.get(day(W1_START + 2))?.nights, 1)
     assert.equal(byDate.get(day(W1_START + 2))?.amountCents, TWIN_RATE)
+    assert.equal(byDate.get(day(W1_END))?.nights, 0, 'to 当天已无人续住，但仍出现在 byDate 里')
+    assert.equal(byDate.get(day(W1_END))?.amountCents, 0)
 
     // 按房型：只统计落在窗口内的房晚
     const byType = new Map(report.byRoomType.map((entry) => [entry.roomTypeId, entry]))
@@ -224,26 +243,121 @@ describe('营收报表与导出', () => {
     assert.equal(typeNights, report.nights)
   })
 
-  test('跨出边界的预订按半开区间 [from, to) 裁剪房晚', async () => {
+  test('跨出 to 的预订按含尾区间 [from, to] 裁剪房晚，只计到 to 当天', async () => {
     const report = await revenue(`from=${day(W2_START)}&to=${day(W2_END)}`)
 
-    assert.equal(report.nights, 2, '两条预订各只有 1 个房晚落在窗口内')
+    // 大床房 208→211 只计 210 一晚；家庭房 212→216 计 212、213 两晚（213 即 to 当天）
+    assert.equal(report.nights, 3, '两条预订共有 3 个房晚落在含尾区间内')
     assert.equal(report.reservations, 2)
-    assert.equal(report.totalCents, KING_RATE + FAMILY_RATE)
+    assert.equal(report.totalCents, KING_RATE + FAMILY_RATE * 2)
 
+    assert.equal(report.byDate.length, W2_END - W2_START + 1, 'byDate 含 from 到 to 的每一天')
     const byDate = new Map(report.byDate.map((entry) => [entry.date, entry]))
     assert.equal(byDate.get(day(W2_START))?.amountCents, KING_RATE, '入住日早于 from 的只算区间内那晚')
-    assert.equal(byDate.get(day(W2_START + 1))?.amountCents, 0, 'to 之前无房晚的日期为 0')
+    assert.equal(byDate.get(day(W2_START + 1))?.amountCents, 0, '无房晚的日期为 0')
     assert.equal(
       byDate.get(day(W2_START + 2))?.amountCents,
       FAMILY_RATE,
       '离店日晚于 to 的只算区间内那晚',
     )
-    // to 当天不参与统计：窗口右边界是排他的
-    assert.equal(report.byDate.some((entry) => entry.date === day(W2_END)), false)
+    assert.equal(byDate.get(day(W2_END))?.amountCents, FAMILY_RATE, 'to 当天计入：右边界含尾')
+    assert.equal(byDate.get(addDays(day(W2_END), 1)), undefined, 'to 之后不再出现')
 
     const typeSum = report.byRoomType.reduce((sum, entry) => sum + entry.amountCents, 0)
     assert.equal(typeSum, report.totalCents)
+  })
+
+  test('单日区间 from === to 计入当天房晚：nights=1、byDate 只有 1 天', async () => {
+    const report = await revenue(`from=${day(W3_START)}&to=${day(W3_START)}`)
+
+    assert.equal(report.from, day(W3_START))
+    assert.equal(report.to, day(W3_START))
+    assert.equal(report.reservations, 1)
+    assert.equal(report.nights, 1, '2 晚的预订在单日区间里只算入住当天这一晚')
+    assert.equal(report.totalCents, KING_RATE)
+    assert.equal(report.byDate.length, 1, 'byDate 只含 from 当天')
+    assert.deepEqual(report.byDate[0], {
+      date: day(W3_START),
+      nights: 1,
+      amountCents: KING_RATE,
+    })
+    assert.equal(report.byRoomType.length, 1)
+    assert.equal(report.byRoomType[0]?.nights, 1)
+    assert.equal(report.byRoomType[0]?.amountCents, KING_RATE)
+  })
+
+  test('单日区间的 CSV 导出：日期列到 to 当天，合计与报表一致', async () => {
+    const raw = await manager.requestRaw('GET', '/admin/reports/revenue/export', {
+      query: `from=${day(W3_START)}&to=${day(W3_START)}&format=csv`,
+    })
+    assert.equal(raw.status, 200)
+    const lines = raw.text.replace(/^\uFEFF/, '').split('\r\n')
+    lines.pop()
+    assert.deepEqual(lines, [
+      '日期,房晚数,金额（本币元）',
+      `${day(W3_START)},1,680.00`,
+      '',
+      '房型,房晚数,金额（本币元）',
+      '高级大床房,1,680.00',
+      '',
+      '合计,1,680.00',
+    ])
+  })
+
+  test('跨月边界：预订跨出 to 时只计到 to 当天，CSV 合计与报表一致', async () => {
+    const monthEnd = firstMonthEndAfter(W_MONTH)
+    // 月末前一天入住，住到月末之后：区间 [月末 - 2, 月末] 只应计入 2 晚
+    await createReservation(
+      manager,
+      'deluxe-twin',
+      addDays(monthEnd, -1),
+      addDays(monthEnd, 3),
+    )
+
+    const from = addDays(monthEnd, -2)
+    const report = await revenue(`from=${from}&to=${monthEnd}`)
+
+    assert.equal(report.to, monthEnd)
+    assert.equal(report.nights, 2, '月末前一天与月末当天各 1 晚，跨到下月的房晚不计')
+    assert.equal(report.totalCents, TWIN_RATE * 2)
+    assert.equal(report.byDate.length, 3)
+    assert.equal(report.byDate.at(-1)?.date, monthEnd, '日期列到 to 当天（月末）')
+    const byDate = new Map(report.byDate.map((entry) => [entry.date, entry]))
+    assert.equal(byDate.get(monthEnd)?.nights, 1)
+    assert.equal(byDate.get(monthEnd)?.amountCents, TWIN_RATE)
+    assert.equal(byDate.get(addDays(monthEnd, 1)), undefined, '下月首日不在区间内')
+
+    const raw = await manager.requestRaw('GET', '/admin/reports/revenue/export', {
+      query: `from=${from}&to=${monthEnd}&format=csv`,
+    })
+    assert.equal(raw.status, 200)
+    const csvTotal = raw.text
+      .replace(/^\uFEFF/, '')
+      .split('\r\n')
+      .find((line) => line.startsWith('合计,'))
+    assert.equal(csvTotal, '合计,2,1560.00', 'CSV 合计与报表 totalCents 一致')
+  })
+
+  test('含尾区间：当天入住（checkin === to）的房晚计入 to 当天，byDate 逐日补零', async () => {
+    const from = day(700)
+    const to = day(704)
+    await createReservation(manager, 'deluxe-king', to, addDays(to, 1))
+
+    const report = await revenue(`from=${from}&to=${to}`)
+
+    assert.equal(report.byDate.length, 5, 'byDate 覆盖 from 到 to 的每一天（含 to）')
+    assert.deepEqual(
+      report.byDate.map((entry) => entry.date),
+      [day(700), day(701), day(702), day(703), day(704)],
+    )
+    assert.equal(report.nights, 1, '只有 to 当天这一晚')
+    assert.equal(report.totalCents, KING_RATE)
+    assert.deepEqual(report.byDate.at(-1), { date: to, nights: 1, amountCents: KING_RATE })
+    assert.equal(
+      report.byDate.slice(0, 4).every((entry) => entry.nights === 0 && entry.amountCents === 0),
+      true,
+      '无房晚的日期补 0',
+    )
   })
 
   test('from 晚于 to、缺少必填参数、未声明的参数都返回 400', async () => {
@@ -274,16 +388,17 @@ describe('营收报表与导出', () => {
     assert.equal(badDate.status, 400)
   })
 
-  test('区间跨度上限为 366 天', async () => {
-    const allowed = await revenue(`from=${day(220)}&to=${addDays(day(220), 366)}`)
-    assert.equal(allowed.byDate.length, 366)
+  test('区间跨度上限：含首尾 366 天通过、367 天返回 400', async () => {
+    const start = day(220)
+    const allowed = await revenue(`from=${start}&to=${addDays(start, 365)}`)
+    assert.equal(allowed.byDate.length, 366, '含首尾共 366 天')
     assert.equal(allowed.nights, 0)
     assert.equal(allowed.totalCents, 0)
 
     const tooLong = await manager.request<ErrorBody>('GET', '/admin/reports/revenue', {
-      query: `from=${day(220)}&to=${addDays(day(220), 367)}`,
+      query: `from=${start}&to=${addDays(start, 366)}`,
     })
-    assert.equal(tooLong.status, 400)
+    assert.equal(tooLong.status, 400, '含首尾 367 天超出上限')
     assert.equal(tooLong.body.code, 'VALIDATION_ERROR')
   })
 
@@ -354,25 +469,30 @@ describe('营收报表与导出', () => {
     const lines = raw.text.replace(/^\uFEFF/, '').split('\r\n')
     lines.pop() // 结尾换行产生的空串
 
-    assert.equal(lines[0], '日期,房晚数,金额（元）')
+    assert.equal(lines[0], '日期,房晚数,金额（本币元）')
     assert.equal(lines[1], `${day(W1_START)},1,680.00`)
     assert.equal(lines[2], `${day(W1_START + 1)},2,1460.00`)
     assert.equal(lines[3], `${day(W1_START + 2)},1,780.00`)
-    assert.equal(lines[4], '', '按日明细与按房型明细之间是空行')
-    assert.equal(lines[5], '房型,房晚数,金额（元）')
-    assert.equal(lines[6], '豪华双床房,2,1560.00')
-    assert.equal(lines[7], '高级大床房,2,1360.00')
-    assert.equal(lines[8], '')
-    assert.equal(lines[9], '合计,4,2920.00')
-    assert.equal(lines.length, 10, '没有多余的段落')
+    assert.equal(lines[4], `${day(W1_END)},0,0.00`, '日期列到 to 当天（含尾）')
+    assert.equal(lines[5], '', '按日明细与按房型明细之间是空行')
+    assert.equal(lines[6], '房型,房晚数,金额（本币元）')
+    assert.equal(lines[7], '豪华双床房,2,1560.00')
+    assert.equal(lines[8], '高级大床房,2,1360.00')
+    assert.equal(lines[9], '')
+    assert.equal(lines[10], '合计,4,2920.00')
+    assert.equal(lines.length, 11, '没有多余的段落')
   })
 
-  test('空区间（from 与 to 同一天）返回零金额，CSV 仍保留表头与合计行', async () => {
+  test('单日区间（from === to）无房晚时返回当天零金额，CSV 仍保留该日行与合计行', async () => {
     const empty = await revenue(`from=${day(240)}&to=${day(240)}`)
     assert.equal(empty.nights, 0)
     assert.equal(empty.reservations, 0)
     assert.equal(empty.totalCents, 0)
-    assert.deepEqual(empty.byDate, [], '半开区间 [from, to) 为空时没有任何日期')
+    assert.deepEqual(
+      empty.byDate,
+      [{ date: day(240), nights: 0, amountCents: 0 }],
+      '含尾区间至少含 from 当天',
+    )
     assert.deepEqual(empty.byRoomType, [])
 
     const raw = await manager.requestRaw('GET', '/admin/reports/revenue/export', {
@@ -382,9 +502,10 @@ describe('营收报表与导出', () => {
     const lines = raw.text.replace(/^\uFEFF/, '').split('\r\n')
     lines.pop()
     assert.deepEqual(lines, [
-      '日期,房晚数,金额（元）',
+      '日期,房晚数,金额（本币元）',
+      `${day(240)},0,0.00`,
       '',
-      '房型,房晚数,金额（元）',
+      '房型,房晚数,金额（本币元）',
       '',
       '合计,0,0.00',
     ])

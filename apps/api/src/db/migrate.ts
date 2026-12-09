@@ -24,6 +24,35 @@ function columnExists(db: DatabaseSync, table: string, column: string): boolean 
 }
 
 /**
+ * 去掉语句开头的空白与注释（行注释、块注释）。
+ * 迁移文件习惯在语句上方写注释，而注释会跟着下一条语句一起被切分出来；
+ * 不剥离的话 `ALTER TABLE ...` 前的注释会让「列已存在则跳过」的判断失效。
+ */
+export function stripLeadingComments(statement: string): string {
+  let text = statement
+  for (;;) {
+    const trimmed = text.replace(/^[\s;]+/, '')
+    if (trimmed.startsWith('--')) {
+      const end = trimmed.indexOf('\n')
+      if (end === -1) {
+        return ''
+      }
+      text = trimmed.slice(end + 1)
+      continue
+    }
+    if (trimmed.startsWith('/*')) {
+      const end = trimmed.indexOf('*/')
+      if (end === -1) {
+        return ''
+      }
+      text = trimmed.slice(end + 2)
+      continue
+    }
+    return trimmed
+  }
+}
+
+/**
  * 按分号拆分语句，跳过字符串字面量与注释中的分号。
  * 迁移文件里没有触发器（内部含分号），因此顶层拆分足够安全；
  * 拆分的目的是逐句判断 ALTER TABLE 是否已被应用过。
@@ -81,10 +110,10 @@ export function splitSqlStatements(sql: string): string[] {
   return statements.filter((statement) => statement.trim() !== '')
 }
 
-/** 执行单个迁移文件；已存在的列自动跳过，使 004 这类增量迁移可重复执行。 */
+/** 执行单个迁移文件；已存在的列自动跳过，使 004 / 006 这类增量迁移可重复执行。 */
 export function applyMigrationSql(db: DatabaseSync, sql: string): void {
   for (const statement of splitSqlStatements(sql)) {
-    const match = ADD_COLUMN_PATTERN.exec(statement)
+    const match = ADD_COLUMN_PATTERN.exec(stripLeadingComments(statement))
     if (match) {
       const [, table, column] = match
       if (table !== undefined && column !== undefined && columnExists(db, table, column)) {

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { getDb, withTransaction } from '../../db/index.ts'
 import { nowIso, isValidDateRange } from '../../lib/date.ts'
 import { errors } from '../../http/errors.ts'
-import { isRoomFree, isRoomTypeAvailable } from '../shared/availability.ts'
+import { hasOccupyingStay, isRoomFree, isRoomTypeAvailable } from '../shared/availability.ts'
 import { toReservation, toReservationSummary } from '../shared/mappers.ts'
 import type { Reservation, ReservationRow, ReservationSummary } from '../shared/mappers.ts'
 
@@ -205,6 +205,10 @@ export function checkIn(id: string, roomId: string, staffId: string, hotelId: st
     }
     if (room.cleaning_status !== 'clean') {
       throw errors.roomUnavailable('该房间尚未清洁，请先确认清洁')
+    }
+    // 前一位客人未退房时不能把新客人安排进同一间房（与日期区间无关）
+    if (hasOccupyingStay(roomId, hotelId, id)) {
+      throw errors.roomUnavailable('该房间仍有未退房的客人')
     }
     if (!isRoomFree(roomId, hotelId, existing.checkin_date, existing.checkout_date, id)) {
       throw errors.roomUnavailable('该房间在入住区间已有其他占用')
