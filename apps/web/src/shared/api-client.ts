@@ -24,18 +24,23 @@ export interface ApiErrorBody {
 
 /** 错误码常量 */
 export const ErrorCode = {
-  /** 请求失败（网络异常或服务端 5xx） */
-  REQUEST_FAILED: 'REQUEST_FAILED',
-  /** 资源不存在 */
-  NOT_FOUND: 'NOT_FOUND',
-  /** 参数校验失败 */
-  VALIDATION_FAILED: 'VALIDATION_FAILED',
-  /** 库存或房态冲突 */
-  CONFLICT: 'CONFLICT',
-  /** 未认证 */
-  UNAUTHORIZED: 'UNAUTHORIZED',
-  /** 无权限 */
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  UNAUTHENTICATED: 'UNAUTHENTICATED',
   FORBIDDEN: 'FORBIDDEN',
+  CSRF_INVALID: 'CSRF_INVALID',
+  NOT_FOUND: 'NOT_FOUND',
+  INVENTORY_CONFLICT: 'INVENTORY_CONFLICT',
+  ROOM_UNAVAILABLE: 'ROOM_UNAVAILABLE',
+  INVALID_STATE: 'INVALID_STATE',
+  DUPLICATE_RESOURCE: 'DUPLICATE_RESOURCE',
+  IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
+  RATE_LIMITED: 'RATE_LIMITED',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+  NETWORK_ERROR: 'NETWORK_ERROR',
+  REQUEST_ABORTED: 'REQUEST_ABORTED',
+  INVALID_RESPONSE: 'INVALID_RESPONSE',
+  HTTP_ERROR: 'HTTP_ERROR',
 } as const
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -45,36 +50,38 @@ export class ApiError extends Error {
   readonly code: string
   readonly status: number
   readonly fieldErrors: Record<string, string>
+  readonly retryAfterSeconds: number | undefined
 
   constructor(options: {
     code: string
     message: string
     status?: number | undefined
     fieldErrors?: Record<string, string> | undefined
+    retryAfterSeconds?: number | undefined
   }) {
     super(options.message)
     this.name = 'ApiError'
     this.code = options.code
     this.status = options.status ?? 0
     this.fieldErrors = options.fieldErrors ?? {}
+    this.retryAfterSeconds = options.retryAfterSeconds
   }
 }
 
-/** 统一处理 401、403、409，其他状态按 code 兜底 */
 function codeFromStatus(status: number): string {
   switch (status) {
     case 400:
-      return ErrorCode.VALIDATION_FAILED
+      return ErrorCode.VALIDATION_ERROR
     case 401:
-      return ErrorCode.UNAUTHORIZED
+      return ErrorCode.UNAUTHENTICATED
     case 403:
       return ErrorCode.FORBIDDEN
     case 404:
       return ErrorCode.NOT_FOUND
-    case 409:
-      return ErrorCode.CONFLICT
+    case 429:
+      return ErrorCode.RATE_LIMITED
     default:
-      return ErrorCode.REQUEST_FAILED
+      return status >= 500 ? ErrorCode.INTERNAL_ERROR : ErrorCode.HTTP_ERROR
   }
 }
 
@@ -86,12 +93,14 @@ export function toApiError(error: unknown): ApiError {
     return error
   }
   if (error instanceof DOMException && error.name === 'AbortError') {
-    return new ApiError({ code: ErrorCode.REQUEST_FAILED, message: '请求已取消' })
+    return new ApiError({ code: ErrorCode.REQUEST_ABORTED, message: '请求已取消' })
   }
-  return new ApiError({ code: ErrorCode.REQUEST_FAILED, message: DEFAULT_ERROR_MESSAGE })
+  return new ApiError({ code: ErrorCode.NETWORK_ERROR, message: DEFAULT_ERROR_MESSAGE })
 }
 
-function isApiErrorBody(value: unknown): value is ApiErrorBody {
+function isApiErrorBody(
+  value: unknown,
+): value is Pick<ApiErrorBody, 'code' | 'message'> & { fieldErrors?: unknown } {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -100,13 +109,41 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
+function validFieldErrors(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === 'string')
+  )
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) {
+    return undefined
+  }
+  if (/^\d+$/.test(value)) {
+    const seconds = Number(value)
+    return Number.isSafeInteger(seconds) ? seconds : undefined
+  }
+  if (/^[A-Za-z]{3}, /.test(value)) {
+    const timestamp = Date.parse(value)
+    if (Number.isFinite(timestamp)) {
+      return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000))
+    }
+  }
+  return undefined
+}
+
 export interface RequestOptions {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'PATCH'
   query?: Record<string, string | number | undefined> | undefined
+  body?: unknown
+  headers?: HeadersInit
   signal?: AbortSignal | undefined
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
   const url = `${API_BASE_URL}${path}`
@@ -128,39 +165,57 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
  * 网络异常、非 2xx 响应统一抛出 ApiError，页面据此展示失败态与重试入口。
  */
 export async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', query, signal } = options
+  const { method = 'GET', query, signal, body: requestBody } = options
+  const headers = new Headers(options.headers)
+  headers.set('Accept', 'application/json')
+  if (requestBody !== undefined) {
+    headers.set('Content-Type', 'application/json')
+  }
 
   let response: Response
   try {
     response = await fetch(buildUrl(path, query), {
       method,
-      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+      headers,
+      body: requestBody === undefined ? null : JSON.stringify(requestBody),
       signal: signal ?? null,
     })
   } catch (error) {
     throw toApiError(error)
   }
 
+  if (response.status === 204) {
+    return undefined as T
+  }
+
   let body: unknown = null
   try {
     body = await response.json()
   } catch {
-    body = null
+    if (response.ok) {
+      throw new ApiError({
+        code: ErrorCode.INVALID_RESPONSE,
+        message: '服务返回的数据无法解析，请稍后重试',
+        status: response.status,
+      })
+    }
   }
 
   if (!response.ok) {
-    if (isApiErrorBody(body)) {
-      throw new ApiError({
-        code: body.code,
-        message: body.message,
-        status: response.status,
-        fieldErrors: body.fieldErrors,
-      })
-    }
+    const errorBody = isApiErrorBody(body) ? body : undefined
+    const limited = response.status === 429
+    const retryAfterSeconds = limited
+      ? parseRetryAfter(response.headers.get('Retry-After'))
+      : undefined
+    const message =
+      errorBody?.message ?? (limited ? '请求过于频繁，请稍后重试' : DEFAULT_ERROR_MESSAGE)
     throw new ApiError({
-      code: codeFromStatus(response.status),
-      message: DEFAULT_ERROR_MESSAGE,
+      code: errorBody?.code ?? codeFromStatus(response.status),
+      message: retryAfterSeconds ? `${message}（请等待 ${retryAfterSeconds} 秒）` : message,
       status: response.status,
+      fieldErrors: validFieldErrors(errorBody?.fieldErrors) ? errorBody.fieldErrors : undefined,
+      retryAfterSeconds,
     })
   }
 

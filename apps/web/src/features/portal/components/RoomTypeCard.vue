@@ -1,58 +1,66 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import { ElButton, ElTag } from 'element-plus'
 
-import { formatAmount, formatPriceUnit, formatValidRange } from '../api/date-price'
-import type { RoomTypeSummary } from '../api/types'
+import { formatAmount } from '../api/date-price'
+import type { RoomType } from '../api/types'
 
 /**
  * 房型卡片：图片、床型、入住人数上限、设施和参考价格。
- * 价格标注币种、计价周期和适用日期。
+ * 价格按每晚参考价展示。
  * 不展示房号、住客资料或员工数据。
  */
 const props = defineProps<{
-  roomType: RoomTypeSummary
+  roomType: RoomType
   /** 查询参数透传给详情页，保持筛选条件 */
-  detailQuery: string
+  detailQuery: LocationQueryRaw
+  dateRange: string
   /** 房晚数，用于展示参考总价 */
   nights: number
 }>()
 
-const isAvailable = computed(() => props.roomType.availability === 'available')
+const detailTarget = computed(() => ({
+  name: 'portal-room-detail',
+  params: { roomTypeId: props.roomType.id },
+  query: props.detailQuery,
+}))
 
 const priceText = computed(() =>
-  formatAmount(props.roomType.price.amountCents, props.roomType.price.currency),
+  formatAmount(props.roomType.nightlyRateCents, props.roomType.currency),
 )
 
 const totalText = computed(() => {
   if (props.nights <= 0) {
     return ''
   }
-  return formatAmount(
-    props.roomType.price.amountCents * props.nights,
-    props.roomType.price.currency,
-  )
+  return formatAmount(props.roomType.nightlyRateCents * props.nights, props.roomType.currency)
 })
 </script>
 
 <template>
   <article class="room-card surface-card">
-    <RouterLink class="room-card__media" :to="`/rooms/${roomType.id}${detailQuery}`">
-      <img :src="roomType.coverImage.url" :alt="roomType.coverImage.alt" loading="lazy" />
+    <RouterLink v-if="roomType.imageUrls[0]" class="room-card__media" :to="detailTarget">
+      <img :src="roomType.imageUrls[0]" :alt="roomType.name" loading="lazy" />
     </RouterLink>
 
     <div class="room-card__body">
       <div class="room-card__header">
         <h3 class="room-card__title">
-          <RouterLink :to="`/rooms/${roomType.id}${detailQuery}`">{{ roomType.name }}</RouterLink>
+          <RouterLink :to="detailTarget">{{ roomType.name }}</RouterLink>
         </h3>
-        <ElTag :type="isAvailable ? 'success' : 'danger'" effect="light" size="small">
-          {{ isAvailable ? '可售' : '无房' }}
+        <ElTag
+          v-if="roomType.available !== undefined"
+          :type="roomType.available ? 'success' : 'danger'"
+          effect="light"
+          size="small"
+        >
+          {{ roomType.available ? '可售' : '无房' }}
         </ElTag>
       </div>
 
-      <p class="room-card__summary">{{ roomType.summary }}</p>
+      <p class="room-card__summary">{{ roomType.description }}</p>
 
       <dl class="room-card__facts">
         <div class="room-card__fact">
@@ -61,7 +69,7 @@ const totalText = computed(() => {
         </div>
         <div class="room-card__fact">
           <dt>入住人数上限</dt>
-          <dd>{{ roomType.maxGuests }} 人</dd>
+          <dd>{{ roomType.capacity }} 人</dd>
         </div>
       </dl>
 
@@ -72,18 +80,15 @@ const totalText = computed(() => {
       <div class="room-card__price">
         <p class="room-card__price-main">
           <span class="room-card__price-amount">{{ priceText }}</span>
-          <span class="room-card__price-unit">
-            {{ formatPriceUnit(roomType.price.unit) }}
-          </span>
+          <span class="room-card__price-unit">每晚参考价</span>
         </p>
-        <p class="room-card__price-note">
-          适用日期 {{ formatValidRange(roomType.price) }}
-          <template v-if="totalText"> · {{ nights }} 晚参考 {{ totalText }}</template>
+        <p v-if="totalText" class="room-card__price-note">
+          {{ dateRange }} · {{ nights }} 晚参考 {{ totalText }}
         </p>
       </div>
 
       <div class="room-card__actions">
-        <RouterLink :to="`/rooms/${roomType.id}${detailQuery}`">
+        <RouterLink :to="detailTarget">
           <ElButton type="primary" plain>查看房型详情</ElButton>
         </RouterLink>
       </div>

@@ -2,7 +2,7 @@
 import { ElConfigProvider } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
-import PortalLayout from '@/features/portal/components/PortalLayout.vue'
+import { RouterView } from 'vue-router'
 
 // Element Plus 统一使用中文语言包
 const locale = zhCn
@@ -10,6 +10,6 @@ const locale = zhCn
 
 <template>
   <ElConfigProvider :locale="locale">
-    <PortalLayout />
+    <RouterView />
   </ElConfigProvider>
 </template>

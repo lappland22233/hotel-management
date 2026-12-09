@@ -3,24 +3,21 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElButton, ElDatePicker, ElForm, ElFormItem, ElInputNumber } from 'element-plus'
 import type { DatePickerProps, FormInstance, FormRules } from 'element-plus'
 
-import { addDays, countNights, today } from '../api/date-price'
-import type { LocalDate } from '../api/types'
+import { addDays, countNights, formatLocalDate, today } from '../api/date-price'
+import type { LocalDate, RoomTypeFilters } from '../api/types'
 
 /**
  * 房型查询表单：按入住日、离店日和人数筛选。
  * 离店日必须晚于入住日。
  */
-export interface RoomSearchValues {
-  checkInDate: LocalDate
-  checkOutDate: LocalDate
-  guests: number
-}
+export type RoomSearchValues = Required<RoomTypeFilters>
 
 const props = defineProps<{
   /** 初始查询值 */
   initialValues: RoomSearchValues
   /** 是否正在查询，用于禁用提交并展示进度 */
   submitting: boolean
+  fieldErrors?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
@@ -30,37 +27,33 @@ const emit = defineEmits<{
 const formRef = ref<FormInstance>()
 
 const form = reactive<RoomSearchValues>({
-  checkInDate: props.initialValues.checkInDate,
-  checkOutDate: props.initialValues.checkOutDate,
-  guests: props.initialValues.guests,
+  checkinDate: props.initialValues.checkinDate,
+  checkoutDate: props.initialValues.checkoutDate,
+  guestCount: props.initialValues.guestCount,
 })
 
 watch(
   () => props.initialValues,
   (next) => {
-    form.checkInDate = next.checkInDate
-    form.checkOutDate = next.checkOutDate
-    form.guests = next.guests
+    form.checkinDate = next.checkinDate
+    form.checkoutDate = next.checkoutDate
+    form.guestCount = next.guestCount
   },
   { deep: true },
 )
 
-const nights = computed(() => countNights(form.checkInDate, form.checkOutDate))
+const nights = computed(() => countNights(form.checkinDate, form.checkoutDate))
 
-const disabledDate: DatePickerProps['disabledDate'] = (date: Date) => {
-  // 入住日不可早于今天
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
-  return date.getTime() < startOfToday.getTime()
-}
+const disabledDate: DatePickerProps['disabledDate'] = (date: Date) =>
+  formatLocalDate(date) < today()
 
 const rules: FormRules<RoomSearchValues> = {
-  checkInDate: [{ required: true, message: '请选择入住日', trigger: 'change' }],
-  checkOutDate: [
+  checkinDate: [{ required: true, message: '请选择入住日', trigger: 'change' }],
+  checkoutDate: [
     { required: true, message: '请选择离店日', trigger: 'change' },
     {
       validator: (_rule, value: LocalDate, callback) => {
-        if (value && form.checkInDate && countNights(form.checkInDate, value) <= 0) {
+        if (value && form.checkinDate && countNights(form.checkinDate, value) <= 0) {
           callback(new Error('离店日必须晚于入住日'))
           return
         }
@@ -69,7 +62,7 @@ const rules: FormRules<RoomSearchValues> = {
       trigger: 'change',
     },
   ],
-  guests: [{ required: true, message: '请填写入住人数', trigger: 'change' }],
+  guestCount: [{ required: true, message: '请填写入住人数', trigger: 'change' }],
 }
 
 function handleCheckInChange(value: LocalDate | null): void {
@@ -77,8 +70,8 @@ function handleCheckInChange(value: LocalDate | null): void {
     return
   }
   // 入住日变更后若离店日不再有效，自动顺延一晚
-  if (countNights(value, form.checkOutDate) <= 0) {
-    form.checkOutDate = addDays(value, 1)
+  if (countNights(value, form.checkoutDate) <= 0) {
+    form.checkoutDate = addDays(value, 1)
   }
 }
 
@@ -88,21 +81,21 @@ async function handleSubmit(): Promise<void> {
     return
   }
   emit('search', {
-    checkInDate: form.checkInDate,
-    checkOutDate: form.checkOutDate,
-    guests: form.guests,
+    checkinDate: form.checkinDate,
+    checkoutDate: form.checkoutDate,
+    guestCount: form.guestCount,
   })
 }
 
 function handleReset(): void {
   const start = today()
-  form.checkInDate = start
-  form.checkOutDate = addDays(start, 1)
-  form.guests = 2
+  form.checkinDate = start
+  form.checkoutDate = addDays(start, 1)
+  form.guestCount = 2
   emit('search', {
-    checkInDate: form.checkInDate,
-    checkOutDate: form.checkOutDate,
-    guests: form.guests,
+    checkinDate: form.checkinDate,
+    checkoutDate: form.checkoutDate,
+    guestCount: form.guestCount,
   })
 }
 </script>
@@ -117,9 +110,9 @@ function handleReset(): void {
     @submit.prevent="handleSubmit"
   >
     <div class="room-search__fields">
-      <ElFormItem label="入住日" prop="checkInDate">
+      <ElFormItem label="入住日" prop="checkinDate" :error="fieldErrors?.checkinDate">
         <ElDatePicker
-          v-model="form.checkInDate"
+          v-model="form.checkinDate"
           type="date"
           value-format="YYYY-MM-DD"
           placeholder="选择入住日"
@@ -130,9 +123,9 @@ function handleReset(): void {
         />
       </ElFormItem>
 
-      <ElFormItem label="离店日" prop="checkOutDate">
+      <ElFormItem label="离店日" prop="checkoutDate" :error="fieldErrors?.checkoutDate">
         <ElDatePicker
-          v-model="form.checkOutDate"
+          v-model="form.checkoutDate"
           type="date"
           value-format="YYYY-MM-DD"
           placeholder="选择离店日"
@@ -142,12 +135,12 @@ function handleReset(): void {
         />
       </ElFormItem>
 
-      <ElFormItem label="入住人数" prop="guests">
+      <ElFormItem label="入住人数" prop="guestCount" :error="fieldErrors?.guestCount">
         <ElInputNumber
-          v-model="form.guests"
+          v-model="form.guestCount"
           :min="1"
-          :max="10"
           :step="1"
+          step-strictly
           class="room-search__control"
         />
       </ElFormItem>

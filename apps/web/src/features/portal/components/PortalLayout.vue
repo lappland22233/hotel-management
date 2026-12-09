@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
+import { hotelProfile } from '../hotel-profile'
+
 /**
  * 门户公开布局：导航、内容区、页脚。
  * 移动端优先，桌面端限宽居中。
@@ -22,7 +24,7 @@ const isActive = computed(() => (name: string) => route.name === name)
   <div class="portal-layout">
     <header class="portal-header">
       <div class="page-container portal-header__inner">
-        <RouterLink class="portal-brand" to="/">云栖酒店</RouterLink>
+        <RouterLink class="portal-brand" to="/">{{ hotelProfile.name }}</RouterLink>
 
         <nav class="portal-nav" aria-label="主导航">
           <RouterLink
@@ -46,7 +48,7 @@ const isActive = computed(() => (name: string) => route.name === name)
     <footer class="portal-footer">
       <div class="page-container portal-footer__inner">
         <p class="portal-footer__note">首版提供联系酒店预订，预订由前台在后台录入。</p>
-        <p class="portal-footer__copyright">© {{ currentYear }} 云栖酒店</p>
+        <p class="portal-footer__copyright">© {{ currentYear }} {{ hotelProfile.name }}</p>
       </div>
     </footer>
   </div>

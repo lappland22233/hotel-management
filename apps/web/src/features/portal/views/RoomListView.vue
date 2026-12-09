@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElPagination } from 'element-plus'
 
 import AsyncSection from '@/features/portal/components/AsyncSection.vue'
 import RoomSearchForm from '@/features/portal/components/RoomSearchForm.vue'
@@ -8,7 +9,7 @@ import RoomTypeCard from '@/features/portal/components/RoomTypeCard.vue'
 import type { RoomSearchValues } from '@/features/portal/components/RoomSearchForm.vue'
 import { fetchRoomTypes, toApiError } from '@/features/portal/api/portal-api'
 import { addDays, countNights, isValidLocalDate, today } from '@/features/portal/api/date-price'
-import type { RoomTypeSummary } from '@/features/portal/api/types'
+import type { RoomType } from '@/features/portal/api/types'
 
 /**
  * 房型列表页：按入住日、离店日和人数筛选。
@@ -28,44 +29,45 @@ function parseDate(value: unknown, fallback: string): string {
 }
 
 const defaultCheckIn = today()
-const defaultCheckOut = addDays(defaultCheckIn, 1)
+const firstCheckin = parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn)
 
 const searchValues = ref<RoomSearchValues>({
-  checkInDate: parseDate(route.query.checkInDate, defaultCheckIn),
-  checkOutDate: parseDate(route.query.checkOutDate, defaultCheckOut),
-  guests: parseGuests(route.query.guests),
+  checkinDate: firstCheckin,
+  checkoutDate: parseDate(
+    route.query.checkoutDate ?? route.query.checkOutDate,
+    addDays(firstCheckin, 1),
+  ),
+  guestCount: parseGuests(route.query.guestCount ?? route.query.guests),
 })
 
-const roomTypes = ref<RoomTypeSummary[]>([])
+const PAGE_SIZE = 20
+const currentPage = ref(1)
+const total = ref(0)
+const roomTypes = ref<RoomType[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
 
 const nights = computed(() =>
-  countNights(searchValues.value.checkInDate, searchValues.value.checkOutDate),
+  countNights(searchValues.value.checkinDate, searchValues.value.checkoutDate),
 )
 
-/** 透传给详情页的查询串，保持筛选条件 */
-const detailQuery = computed(() => {
-  const params = new URLSearchParams({
-    checkInDate: searchValues.value.checkInDate,
-    checkOutDate: searchValues.value.checkOutDate,
-    guests: String(searchValues.value.guests),
-  })
-  return `?${params.toString()}`
-})
+const detailQuery = computed(() => ({
+  checkinDate: searchValues.value.checkinDate,
+  checkoutDate: searchValues.value.checkoutDate,
+  guestCount: String(searchValues.value.guestCount),
+}))
 
-/** 无匹配房型：没有任何房型满足人数等筛选条件 */
-const noMatchingRoomType = computed(() => hasSearched.value && roomTypes.value.length === 0)
+const dateRange = computed(
+  () => `${searchValues.value.checkinDate} 至 ${searchValues.value.checkoutDate}`,
+)
 
-/** 无房：有匹配房型但所选日期全部售罄 */
+const noMatchingRoomType = computed(() => hasSearched.value && total.value === 0)
 const noAvailableRoom = computed(
-  () =>
-    roomTypes.value.length > 0 && roomTypes.value.every((item) => item.availability === 'sold_out'),
+  () => roomTypes.value.length > 0 && roomTypes.value.every((item) => item.available === false),
 )
 
-/** 查询进度文案 */
 const progressText = computed(() => {
   if (loading.value) {
     return '正在查询可售房型…'
@@ -76,24 +78,21 @@ const progressText = computed(() => {
   if (errorMessage.value) {
     return '查询失败'
   }
-  const total = roomTypes.value.length
-  if (total === 0) {
+  if (noMatchingRoomType.value) {
     return '无匹配房型'
   }
-  const available = roomTypes.value.filter((item) => item.availability === 'available').length
-  if (available === 0) {
-    return `共 ${total} 个房型，所选日期无房`
-  }
-  return `共 ${total} 个房型，其中 ${available} 个可售`
+  const available = roomTypes.value.filter((item) => item.available === true).length
+  return `共 ${total.value} 个匹配房型，本页 ${available} 个可售`
 })
 
 let controller: AbortController | null = null
 
-async function runSearch(values: RoomSearchValues): Promise<void> {
+async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
   controller?.abort()
   const current = new AbortController()
   controller = current
 
+  currentPage.value = page
   loading.value = true
   errorMessage.value = ''
   fieldErrors.value = {}
@@ -101,18 +100,21 @@ async function runSearch(values: RoomSearchValues): Promise<void> {
   try {
     const result = await fetchRoomTypes(
       {
-        checkInDate: values.checkInDate,
-        checkOutDate: values.checkOutDate,
-        guests: values.guests,
-        page: 1,
-        pageSize: 20,
+        ...values,
+        page,
+        pageSize: PAGE_SIZE,
       },
       current.signal,
     )
     if (controller !== current) {
       return
     }
+    if (result.items.length === 0 && result.total > 0 && page > 1) {
+      return runSearch(values)
+    }
     roomTypes.value = result.items
+    currentPage.value = result.page
+    total.value = result.total
     hasSearched.value = true
   } catch (error) {
     if (controller !== current) {
@@ -122,6 +124,7 @@ async function runSearch(values: RoomSearchValues): Promise<void> {
     errorMessage.value = apiError.message
     fieldErrors.value = apiError.fieldErrors
     roomTypes.value = []
+    total.value = 0
     hasSearched.value = true
   } finally {
     if (controller === current) {
@@ -134,9 +137,9 @@ function syncQuery(values: RoomSearchValues): void {
   void router.replace({
     name: 'portal-room-list',
     query: {
-      checkInDate: values.checkInDate,
-      checkOutDate: values.checkOutDate,
-      guests: String(values.guests),
+      checkinDate: values.checkinDate,
+      checkoutDate: values.checkoutDate,
+      guestCount: String(values.guestCount),
     },
   })
 }
@@ -148,7 +151,11 @@ function handleSearch(values: RoomSearchValues): void {
 }
 
 function handleRetry(): void {
-  void runSearch(searchValues.value)
+  void runSearch(searchValues.value, currentPage.value)
+}
+
+function handlePageChange(page: number): void {
+  void runSearch(searchValues.value, page)
 }
 
 watch(
@@ -158,14 +165,20 @@ watch(
       return
     }
     const next: RoomSearchValues = {
-      checkInDate: parseDate(query.checkInDate, searchValues.value.checkInDate),
-      checkOutDate: parseDate(query.checkOutDate, searchValues.value.checkOutDate),
-      guests: parseGuests(query.guests),
+      checkinDate: parseDate(
+        query.checkinDate ?? query.checkInDate,
+        searchValues.value.checkinDate,
+      ),
+      checkoutDate: parseDate(
+        query.checkoutDate ?? query.checkOutDate,
+        searchValues.value.checkoutDate,
+      ),
+      guestCount: parseGuests(query.guestCount ?? query.guests),
     }
     const unchanged =
-      next.checkInDate === searchValues.value.checkInDate &&
-      next.checkOutDate === searchValues.value.checkOutDate &&
-      next.guests === searchValues.value.guests
+      next.checkinDate === searchValues.value.checkinDate &&
+      next.checkoutDate === searchValues.value.checkoutDate &&
+      next.guestCount === searchValues.value.guestCount
     if (!unchanged) {
       searchValues.value = next
       void runSearch(next)
@@ -176,25 +189,29 @@ watch(
 onMounted(() => {
   void runSearch(searchValues.value)
 })
+
+onBeforeUnmount(() => {
+  controller?.abort()
+  controller = null
+})
 </script>
 
 <template>
   <div class="room-list-view">
     <header class="room-list-view__header">
       <h1>房型</h1>
-      <p class="room-list-view__desc">
-        按入住日、离店日和人数查询可售房型。价格标注币种、计价周期和适用日期。
-      </p>
+      <p class="room-list-view__desc">按入住日、离店日和人数查询可售房型。</p>
     </header>
 
-    <RoomSearchForm :initial-values="searchValues" :submitting="loading" @search="handleSearch" />
+    <RoomSearchForm
+      :initial-values="searchValues"
+      :submitting="loading"
+      :field-errors="fieldErrors"
+      @search="handleSearch"
+    />
 
     <p v-if="progressText" class="room-list-view__progress" role="status" aria-live="polite">
       {{ progressText }}
-    </p>
-
-    <p v-if="Object.keys(fieldErrors).length > 0" class="room-list-view__field-errors" role="alert">
-      <span v-for="(message, field) in fieldErrors" :key="field">{{ message }}</span>
     </p>
 
     <AsyncSection
@@ -211,18 +228,33 @@ onMounted(() => {
       </template>
 
       <div v-if="noAvailableRoom" class="room-list-view__soldout" role="status">
-        <p class="room-list-view__soldout-title">所选日期无房</p>
+        <p class="room-list-view__soldout-title">
+          {{ total > PAGE_SIZE ? '本页房型所选日期无房' : '所选日期无房' }}
+        </p>
         <p class="room-list-view__soldout-desc">
-          以下房型在 {{ searchValues.checkInDate }} 至
-          {{ searchValues.checkOutDate }} 期间已售罄，请调整日期或联系酒店。
+          以下房型在 {{ searchValues.checkinDate }} 至
+          {{ searchValues.checkoutDate }} 期间已售罄，请调整日期或联系酒店。
         </p>
       </div>
 
       <ul class="room-list-view__list">
         <li v-for="roomType in roomTypes" :key="roomType.id">
-          <RoomTypeCard :room-type="roomType" :detail-query="detailQuery" :nights="nights" />
+          <RoomTypeCard
+            :room-type="roomType"
+            :detail-query="detailQuery"
+            :nights="nights"
+            :date-range="dateRange"
+          />
         </li>
       </ul>
+      <ElPagination
+        v-if="total > PAGE_SIZE"
+        :current-page="currentPage"
+        :page-size="PAGE_SIZE"
+        :total="total"
+        layout="prev, pager, next"
+        @update:current-page="handlePageChange"
+      />
     </AsyncSection>
   </div>
 </template>
@@ -248,14 +280,6 @@ onMounted(() => {
 .room-list-view__progress {
   font-size: var(--font-size-body-sm);
   color: var(--color-text);
-}
-
-.room-list-view__field-errors {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--font-size-body-sm);
-  color: var(--color-status-maintenance);
 }
 
 .room-list-view__list {

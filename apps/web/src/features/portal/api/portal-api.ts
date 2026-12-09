@@ -12,16 +12,10 @@ import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-clien
 import type { PaginatedResult } from '@/shared/api-client'
 
 import { countNights, isValidLocalDate } from './date-price'
-import { mockHotelProfile, mockRoomTypes } from './mock-data'
-import type {
-  HotelProfile,
-  LocalDate,
-  RoomTypeDetail,
-  RoomTypeQuery,
-  RoomTypeSummary,
-} from './types'
+import { mockRoomTypes } from './mock-data'
+import type { RoomType, RoomTypeFilters, RoomTypeQuery } from './types'
 
-const USE_MOCK = (import.meta.env.VITE_PORTAL_DATA_SOURCE ?? 'mock') === 'mock'
+const USE_MOCK = import.meta.env.VITE_PORTAL_DATA_SOURCE !== 'api'
 
 /** 模拟请求耗时，便于演示加载态 */
 const MOCK_DELAY_MS = 300
@@ -53,34 +47,45 @@ function shouldSimulateFailure(): boolean {
 
 function throwSimulatedFailure(): never {
   throw new ApiError({
-    code: ErrorCode.REQUEST_FAILED,
+    code: ErrorCode.INTERNAL_ERROR,
     message: '查询失败，请稍后重试',
     status: 503,
   })
 }
 
-/** 校验查询参数：离店日必须晚于入住日 */
 function validateQuery(query: RoomTypeQuery): void {
+  const { checkinDate, checkoutDate, guestCount, page, pageSize } = query
   const fieldErrors: Record<string, string> = {}
 
-  if (!isValidLocalDate(query.checkInDate)) {
-    fieldErrors.checkInDate = '请选择入住日'
-  }
-  if (!isValidLocalDate(query.checkOutDate)) {
-    fieldErrors.checkOutDate = '请选择离店日'
-  }
-  if (!fieldErrors.checkInDate && !fieldErrors.checkOutDate) {
-    if (countNights(query.checkInDate, query.checkOutDate) <= 0) {
-      fieldErrors.checkOutDate = '离店日必须晚于入住日'
+  if (checkinDate !== undefined || checkoutDate !== undefined) {
+    if (checkinDate === undefined || !isValidLocalDate(checkinDate)) {
+      fieldErrors.checkinDate = '请选择有效的入住日'
+    }
+    if (checkoutDate === undefined || !isValidLocalDate(checkoutDate)) {
+      fieldErrors.checkoutDate = '请选择有效的离店日'
+    }
+    if (
+      checkinDate &&
+      checkoutDate &&
+      !fieldErrors.checkinDate &&
+      !fieldErrors.checkoutDate &&
+      countNights(checkinDate, checkoutDate) <= 0
+    ) {
+      fieldErrors.checkoutDate = '离店日必须晚于入住日'
     }
   }
-  if (!Number.isInteger(query.guests) || query.guests < 1) {
-    fieldErrors.guests = '入住人数至少为 1 人'
+  if (guestCount !== undefined && (!Number.isInteger(guestCount) || guestCount < 1)) {
+    fieldErrors.guestCount = '入住人数必须为正整数'
   }
-
+  if (page !== undefined && (!Number.isInteger(page) || page < 1)) {
+    fieldErrors.page = '页码必须为正整数'
+  }
+  if (pageSize !== undefined && (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)) {
+    fieldErrors.pageSize = '每页数量必须为 1 至 100 的整数'
+  }
   if (Object.keys(fieldErrors).length > 0) {
     throw new ApiError({
-      code: ErrorCode.VALIDATION_FAILED,
+      code: ErrorCode.VALIDATION_ERROR,
       message: '查询条件有误，请检查后重试',
       status: 400,
       fieldErrors,
@@ -88,154 +93,83 @@ function validateQuery(query: RoomTypeQuery): void {
   }
 }
 
-/**
- * 模拟可售结果：按房型与入住日生成稳定结果，
- * 保证同一查询重复请求结果一致，便于演示与测试。
- *
- * 规则：
- * - 整日售罄日（入住日为周五或周六）：所有房型无房，用于演示「无房」状态
- * - 其余日期：按房型与日期的稳定哈希给出剩余房量，个别房型可能售罄
- */
-function hashSeed(seed: string): number {
-  let hash = 0
-  for (let index = 0; index < seed.length; index += 1) {
-    hash = (hash * 31 + seed.charCodeAt(index)) % 9973
+/** 模拟房型是否在所选区间的每晚均有房。周五和周六用于演示售罄。 */
+function withMockAvailability(
+  room: RoomType,
+  { checkinDate, checkoutDate }: RoomTypeFilters,
+): RoomType {
+  if (!checkinDate || !checkoutDate) {
+    return room
   }
-  return hash
+  const firstNight = Date.parse(checkinDate)
+  const nights = countNights(checkinDate, checkoutDate)
+  for (let index = 0; index < nights; index += 1) {
+    const date = new Date(firstNight + index * 86_400_000)
+    const weekday = date.getUTCDay()
+    const seed = `${room.id}:${date.toISOString().slice(0, 10)}`
+    let hash = 0
+    for (const character of seed) {
+      hash = (hash * 31 + character.charCodeAt(0)) % 9973
+    }
+    if (weekday === 5 || weekday === 6 || hash % 6 === 0) {
+      return { ...room, available: false }
+    }
+  }
+  return { ...room, available: true }
 }
 
-function isFullyBookedDate(checkInDate: LocalDate): boolean {
-  const [year, month, day] = checkInDate.split('-').map(Number)
-  const weekday = new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1).getDay()
-  // 周五、周六为模拟的整日售罄日
-  return weekday === 5 || weekday === 6
-}
-
-function mockAvailability(roomTypeId: string, checkInDate: LocalDate): number {
-  if (isFullyBookedDate(checkInDate)) {
-    return 0
-  }
-  const base = mockRoomTypes.find((item) => item.id === roomTypeId)?.availableCount ?? 0
-  const hash = hashSeed(`${roomTypeId}:${checkInDate}`)
-  // 约六分之一的日期单个房型售罄
-  if (hash % 6 === 0) {
-    return 0
-  }
-  return (hash % base) + 1
-}
-
-function toSummary(detail: RoomTypeDetail, checkInDate: LocalDate): RoomTypeSummary {
-  const availableCount = mockAvailability(detail.id, checkInDate)
-  return {
-    id: detail.id,
-    name: detail.name,
-    summary: detail.summary,
-    bedType: detail.bedType,
-    maxGuests: detail.maxGuests,
-    amenities: detail.amenities,
-    coverImage: detail.coverImage,
-    price: detail.price,
-    availability: availableCount > 0 ? 'available' : 'sold_out',
-    availableCount,
-  }
-}
-
-/**
- * 查询房型列表。
- * 只返回入住人数上限满足条件的房型，门户据此区分「无匹配房型」。
- * 返回项含可售结果，页面据此区分「无房」。
- */
 export async function fetchRoomTypes(
-  query: RoomTypeQuery,
+  query: RoomTypeQuery = {},
   signal?: AbortSignal,
-): Promise<PaginatedResult<RoomTypeSummary>> {
+): Promise<PaginatedResult<RoomType>> {
   validateQuery(query)
-
+  const { checkinDate, checkoutDate, guestCount, page = 1, pageSize = 20 } = query
   if (!USE_MOCK) {
-    return requestJson<PaginatedResult<RoomTypeSummary>>('/public/room-types', {
-      query: {
-        checkInDate: query.checkInDate,
-        checkOutDate: query.checkOutDate,
-        guests: query.guests,
-        page: query.page ?? 1,
-        pageSize: query.pageSize ?? 20,
-      },
+    return requestJson<PaginatedResult<RoomType>>('/public/room-types', {
+      query: { checkinDate, checkoutDate, guestCount, page, pageSize },
       signal,
     })
   }
-
   await delay(MOCK_DELAY_MS, signal)
   if (shouldSimulateFailure()) {
     throwSimulatedFailure()
   }
 
-  const matched = mockRoomTypes.filter((item) => item.maxGuests >= query.guests)
-  const items = matched.map((item) => toSummary(item, query.checkInDate))
-  const page = query.page ?? 1
-  const pageSize = query.pageSize ?? 20
+  const matched = mockRoomTypes.filter((room) => room.capacity >= (guestCount ?? 1))
   const start = (page - 1) * pageSize
-
   return {
-    items: items.slice(start, start + pageSize),
-    total: items.length,
+    items: matched.slice(start, start + pageSize).map((room) => withMockAvailability(room, query)),
+    total: matched.length,
     page,
     pageSize,
   }
 }
 
-/** 查询房型详情 */
 export async function fetchRoomTypeDetail(
   roomTypeId: string,
-  query: Pick<RoomTypeQuery, 'checkInDate' | 'checkOutDate' | 'guests'>,
+  query: RoomTypeFilters = {},
   signal?: AbortSignal,
-): Promise<RoomTypeDetail> {
-  validateQuery({ ...query, page: 1, pageSize: 1 })
-
+): Promise<RoomType> {
+  validateQuery(query)
+  const { checkinDate, checkoutDate, guestCount } = query
   if (!USE_MOCK) {
-    return requestJson<RoomTypeDetail>(`/public/room-types/${encodeURIComponent(roomTypeId)}`, {
-      query: {
-        checkInDate: query.checkInDate,
-        checkOutDate: query.checkOutDate,
-        guests: query.guests,
-      },
+    return requestJson<RoomType>(`/public/room-types/${encodeURIComponent(roomTypeId)}`, {
+      query: { checkinDate, checkoutDate, guestCount },
       signal,
     })
   }
-
   await delay(MOCK_DELAY_MS, signal)
   if (shouldSimulateFailure()) {
     throwSimulatedFailure()
   }
 
-  const detail = mockRoomTypes.find((item) => item.id === roomTypeId)
+  const detail = mockRoomTypes.find(
+    (room) => room.id === roomTypeId && room.capacity >= (guestCount ?? 1),
+  )
   if (!detail) {
-    throw new ApiError({
-      code: ErrorCode.NOT_FOUND,
-      message: '未找到该房型',
-      status: 404,
-    })
+    throw new ApiError({ code: ErrorCode.NOT_FOUND, message: '未找到该房型', status: 404 })
   }
-
-  const availableCount = mockAvailability(detail.id, query.checkInDate)
-  return {
-    ...detail,
-    availability: availableCount > 0 ? 'available' : 'sold_out',
-    availableCount,
-  }
-}
-
-/** 查询酒店基本信息与联系方式 */
-export async function fetchHotelProfile(signal?: AbortSignal): Promise<HotelProfile> {
-  if (!USE_MOCK) {
-    return requestJson<HotelProfile>('/public/hotel', { signal })
-  }
-
-  await delay(MOCK_DELAY_MS, signal)
-  if (shouldSimulateFailure()) {
-    throwSimulatedFailure()
-  }
-
-  return mockHotelProfile
+  return withMockAvailability(detail, query)
 }
 
 export { ApiError, ErrorCode, toApiError }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { addDays, countNights, formatAmount, isValidLocalDate, today } from '../api/date-price'
 
@@ -58,5 +58,19 @@ describe('formatAmount', () => {
 describe('today', () => {
   it('返回 YYYY-MM-DD 格式', () => {
     expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('使用酒店的跨日时间', async () => {
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', 'Asia/Shanghai')
+    vi.resetModules()
+    const { today: hotelToday } = await import('../api/date-price')
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2027-01-08T18:30:00Z'))
+      expect(hotelToday()).toBe('2027-01-09')
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
   })
 })

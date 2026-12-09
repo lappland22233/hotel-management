@@ -1,24 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { ElButton, ElTag } from 'element-plus'
 
 import AsyncSection from '@/features/portal/components/AsyncSection.vue'
-import {
-  fetchHotelProfile,
-  fetchRoomTypeDetail,
-  toApiError,
-} from '@/features/portal/api/portal-api'
+import { fetchRoomTypeDetail, toApiError } from '@/features/portal/api/portal-api'
 import {
   addDays,
   countNights,
   formatAmount,
-  formatPriceUnit,
-  formatValidRange,
   isValidLocalDate,
   today,
 } from '@/features/portal/api/date-price'
-import type { HotelProfile, RoomTypeDetail } from '@/features/portal/api/types'
+import type { RoomType } from '@/features/portal/api/types'
+import { canContactHotel, hotelProfile } from '@/features/portal/hotel-profile'
 
 /**
  * 房型详情页：图片、床型、入住人数上限、设施和参考价格。
@@ -40,38 +35,37 @@ function parseDate(value: unknown, fallback: string): string {
 }
 
 const defaultCheckIn = today()
-const checkInDate = computed(() => parseDate(route.query.checkInDate, defaultCheckIn))
-const checkOutDate = computed(() =>
-  parseDate(route.query.checkOutDate, addDays(checkInDate.value, 1)),
+const checkinDate = computed(() =>
+  parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn),
 )
-const guests = computed(() => parseGuests(route.query.guests))
+const checkoutDate = computed(() =>
+  parseDate(route.query.checkoutDate ?? route.query.checkOutDate, addDays(checkinDate.value, 1)),
+)
+const guestCount = computed(() => parseGuests(route.query.guestCount ?? route.query.guests))
 
-const detail = ref<RoomTypeDetail | null>(null)
-const hotel = ref<HotelProfile | null>(null)
+const detail = ref<RoomType | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
 const activeImageIndex = ref(0)
 
-const nights = computed(() => countNights(checkInDate.value, checkOutDate.value))
-
-const isAvailable = computed(() => detail.value?.availability === 'available')
+const nights = computed(() => countNights(checkinDate.value, checkoutDate.value))
 
 const priceText = computed(() => {
   if (!detail.value) {
     return ''
   }
-  return formatAmount(detail.value.price.amountCents, detail.value.price.currency)
+  return formatAmount(detail.value.nightlyRateCents, detail.value.currency)
 })
 
 const totalText = computed(() => {
   if (!detail.value || nights.value <= 0) {
     return ''
   }
-  return formatAmount(detail.value.price.amountCents * nights.value, detail.value.price.currency)
+  return formatAmount(detail.value.nightlyRateCents * nights.value, detail.value.currency)
 })
 
 const activeImage = computed(() => {
-  const images = detail.value?.images ?? []
+  const images = detail.value?.imageUrls ?? []
   return images[activeImageIndex.value] ?? images[0] ?? null
 })
 
@@ -87,28 +81,27 @@ async function loadDetail(): Promise<void> {
   activeImageIndex.value = 0
 
   try {
-    const [roomTypeResult, hotelResult] = await Promise.all([
-      fetchRoomTypeDetail(
-        roomTypeId.value,
-        {
-          checkInDate: checkInDate.value,
-          checkOutDate: checkOutDate.value,
-          guests: guests.value,
-        },
-        current.signal,
-      ),
-      fetchHotelProfile(current.signal),
-    ])
+    const roomTypeResult = await fetchRoomTypeDetail(
+      roomTypeId.value,
+      {
+        checkinDate: checkinDate.value,
+        checkoutDate: checkoutDate.value,
+        guestCount: guestCount.value,
+      },
+      current.signal,
+    )
     if (controller !== current) {
       return
     }
     detail.value = roomTypeResult
-    hotel.value = hotelResult
   } catch (error) {
     if (controller !== current) {
       return
     }
-    errorMessage.value = toApiError(error).message
+    const apiError = toApiError(error)
+    if (apiError.status !== 404) {
+      errorMessage.value = apiError.message
+    }
     detail.value = null
   } finally {
     if (controller === current) {
@@ -117,12 +110,17 @@ async function loadDetail(): Promise<void> {
   }
 }
 
-watch([roomTypeId, checkInDate, checkOutDate, guests], () => {
+watch([roomTypeId, checkinDate, checkoutDate, guestCount], () => {
   void loadDetail()
 })
 
 onMounted(() => {
   void loadDetail()
+})
+
+onBeforeUnmount(() => {
+  controller?.abort()
+  controller = null
 })
 </script>
 
@@ -134,7 +132,7 @@ onMounted(() => {
       <RouterLink
         :to="{
           name: 'portal-room-list',
-          query: { checkInDate, checkOutDate, guests: String(guests) },
+          query: { checkinDate, checkoutDate, guestCount: String(guestCount) },
         }"
       >
         房型
@@ -159,24 +157,23 @@ onMounted(() => {
       </template>
 
       <article v-if="detail" class="room-detail">
-        <section class="room-detail__gallery surface-card">
+        <section v-if="activeImage" class="room-detail__gallery surface-card">
           <img
-            v-if="activeImage"
             class="room-detail__image"
-            :src="activeImage.url"
-            :alt="activeImage.alt"
+            :src="activeImage"
+            :alt="`${detail.name} · 图片 ${activeImageIndex + 1}`"
           />
-          <div v-if="detail.images.length > 1" class="room-detail__thumbs">
+          <div v-if="detail.imageUrls.length > 1" class="room-detail__thumbs">
             <button
-              v-for="(image, index) in detail.images"
-              :key="image.url"
+              v-for="(image, index) in detail.imageUrls"
+              :key="index"
               type="button"
               class="room-detail__thumb"
               :class="{ 'is-active': index === activeImageIndex }"
-              :aria-label="`查看图片 ${index + 1}：${image.alt}`"
+              :aria-label="`查看图片 ${index + 1}`"
               @click="activeImageIndex = index"
             >
-              <img :src="image.url" :alt="image.alt" />
+              <img :src="image" alt="" />
             </button>
           </div>
         </section>
@@ -184,12 +181,15 @@ onMounted(() => {
         <section class="room-detail__info surface-card">
           <header class="room-detail__header">
             <h1>{{ detail.name }}</h1>
-            <ElTag :type="isAvailable ? 'success' : 'danger'" effect="light">
-              {{ isAvailable ? '可售' : '无房' }}
+            <ElTag
+              v-if="detail.available !== undefined"
+              :type="detail.available ? 'success' : 'danger'"
+              effect="light"
+            >
+              {{ detail.available ? '可售' : '无房' }}
             </ElTag>
           </header>
 
-          <p class="room-detail__summary">{{ detail.summary }}</p>
           <p class="room-detail__description">{{ detail.description }}</p>
 
           <dl class="room-detail__facts">
@@ -199,19 +199,15 @@ onMounted(() => {
             </div>
             <div class="room-detail__fact">
               <dt>入住人数上限</dt>
-              <dd>{{ detail.maxGuests }} 人</dd>
-            </div>
-            <div class="room-detail__fact">
-              <dt>面积</dt>
-              <dd>{{ detail.areaSqm }} 平方米</dd>
+              <dd>{{ detail.capacity }} 人</dd>
             </div>
             <div class="room-detail__fact">
               <dt>入住日期</dt>
-              <dd>{{ checkInDate }} 至 {{ checkOutDate }}</dd>
+              <dd>{{ checkinDate }} 至 {{ checkoutDate }}</dd>
             </div>
             <div class="room-detail__fact">
               <dt>入住人数</dt>
-              <dd>{{ guests }} 人</dd>
+              <dd>{{ guestCount }} 人</dd>
             </div>
           </dl>
 
@@ -229,48 +225,52 @@ onMounted(() => {
           <div class="room-detail__price">
             <p class="room-detail__price-main">
               <span class="room-detail__price-amount">{{ priceText }}</span>
-              <span class="room-detail__price-unit">
-                {{ formatPriceUnit(detail.price.unit) }}
-              </span>
+              <span class="room-detail__price-unit">每晚参考价</span>
             </p>
-            <p class="room-detail__price-note">
-              适用日期 {{ formatValidRange(detail.price) }}
-              <template v-if="totalText"> · {{ nights }} 晚参考 {{ totalText }}</template>
+            <p v-if="totalText" class="room-detail__price-note">
+              {{ checkinDate }} 至 {{ checkoutDate }} · {{ nights }} 晚参考 {{ totalText }}
             </p>
           </div>
 
-          <p v-if="!isAvailable" class="room-detail__soldout" role="status">
+          <p v-if="detail.available === false" class="room-detail__soldout" role="status">
             所选日期无房，请调整日期或联系酒店确认。
           </p>
 
-          <p class="room-detail__booking-note">
-            首版提供联系酒店预订，预订由前台在后台录入。请通过以下方式联系酒店确认房型与入住安排。
+          <p v-if="canContactHotel" class="room-detail__booking-note">
+            请联系酒店确认报价和入住安排。
           </p>
 
-          <dl v-if="hotel" class="room-detail__contact">
-            <div class="room-detail__contact-item">
+          <dl v-if="canContactHotel" class="room-detail__contact">
+            <div v-if="hotelProfile.contact.phone" class="room-detail__contact-item">
               <dt>电话</dt>
               <dd>
-                <a :href="`tel:${hotel.contact.phone}`">{{ hotel.contact.phone }}</a>
+                <a :href="`tel:${hotelProfile.contact.phone}`">{{ hotelProfile.contact.phone }}</a>
               </dd>
             </div>
-            <div class="room-detail__contact-item">
+            <div v-if="hotelProfile.contact.email" class="room-detail__contact-item">
               <dt>邮箱</dt>
               <dd>
-                <a :href="`mailto:${hotel.contact.email}`">{{ hotel.contact.email }}</a>
+                <a :href="`mailto:${hotelProfile.contact.email}`">{{
+                  hotelProfile.contact.email
+                }}</a>
               </dd>
             </div>
-            <div class="room-detail__contact-item">
+            <div v-if="hotelProfile.contact.address" class="room-detail__contact-item">
+              <dt>地址</dt>
+              <dd>{{ hotelProfile.contact.address }}</dd>
+            </div>
+            <div v-if="hotelProfile.contact.serviceHours" class="room-detail__contact-item">
               <dt>服务时间</dt>
-              <dd>{{ hotel.contact.serviceHours }}</dd>
+              <dd>{{ hotelProfile.contact.serviceHours }}</dd>
             </div>
           </dl>
+          <p v-else class="room-detail__booking-note">酒店联系方式暂未提供。</p>
 
           <div class="room-detail__actions">
             <RouterLink
               :to="{
                 name: 'portal-room-list',
-                query: { checkInDate, checkOutDate, guests: String(guests) },
+                query: { checkinDate, checkoutDate, guestCount: String(guestCount) },
               }"
             >
               <ElButton plain>返回房型列表</ElButton>
@@ -354,11 +354,6 @@ onMounted(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
-}
-
-.room-detail__summary {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
 }
 
 .room-detail__description {
