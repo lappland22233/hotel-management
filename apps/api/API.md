@@ -1,14 +1,24 @@
 # 酒店管理系统 API 规范
 
-本文定义首版接口契约，由管理后台组维护。门户组和登录组可按本契约构造模拟响应。接口统一以 `/api/v1` 为前缀，下文路由均省略该前缀。
+本规范是门户、登录与管理后台共用的首版 HTTP 契约，由管理后台组维护。下文路径均相对于 `/api/v1`。例如 `GET /public/room-types` 的完整路径为 `GET /api/v1/public/room-types`。
 
 ## 通用约定
 
-- 使用 HTTPS 和 UTF-8 JSON。带 JSON 请求体的请求使用 `Content-Type: application/json`。响应字段采用 `camelCase`，资源路径使用复数和 `kebab-case`。
-- 资源 ID 为服务端生成的不透明字符串。金额用整数分表示，使用 `currency` 指明 ISO 4217 币种。入住及离店日期为酒店当地日期 `YYYY-MM-DD`，房晚区间包含入住日、排除离店日。操作时间为带时区的 ISO 8601 时间戳。
-- 单个资源直接返回 JSON 对象。列表使用 `page`、`pageSize`，默认 1、20，单页上限 100，返回 `{ "items": [], "total": 0, "page": 1, "pageSize": 20 }`。`total` 为过滤后的匹配数量。无匹配时返回空列表。
-- `GET` 和更新成功返回 200，创建资源返回 201，退出登录等无响应体操作返回 204。`PATCH` 只更新请求中提供的可写字段。明确支持清空的字段可传 `null`。
-- 服务端对请求参数、可写字段和对象权限进行校验。后台列表仅返回当前操作所需的住客信息，公开接口仅返回已启用房型和汇总可售结果。
+- 部署时使用 HTTPS。浏览器经同源路径请求，开发环境由 Vite 将 `/api` 代理至后端。带请求体的接口使用 UTF-8 JSON 和 `Content-Type: application/json`。
+- 查询参数、请求和响应字段均区分大小写。日期和人数统一使用 `checkinDate`、`checkoutDate`、`guestCount`。资源路径使用复数名词和 `kebab-case`。ID 是不透明字符串，客户端作为 URL 路径段时应编码。
+- 字段类型约定见各节。类型声明中的 `?` 表示可省略，`| null` 表示显式可空。服务端对未声明的查询参数或写入字段返回 400。`PATCH` 只修改提供的可写字段，缺省字段保持原值。
+- 金额用非负安全整数分表示，`currency` 为 ISO 4217 三字母大写币种代码。日期使用酒店时区的有效日历日 `YYYY-MM-DD`，时间戳使用带时区的 ISO 8601。房晚区间包含入住日、排除离店日，离店日必须晚于入住日。
+- 单个资源直接返回 JSON 对象。查询、更新和业务动作成功为 200，创建资源为 201，退出为 204 且响应无正文。
+- 分页列表用正整数 `page`、`pageSize`，默认 1、20。非法值或 `pageSize > 100` 返回 400。`total` 为过滤后、分页前的记录数，空结果或越界页的 `items` 为空数组。列表保持稳定排序，相等时以 ID 作为排序补充。
+
+```ts
+interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+```
 
 ### 错误响应
 
@@ -22,73 +32,214 @@
 }
 ```
 
-`code` 是稳定的机器可读标识，`message` 可直接展示。字段级失败可附 `fieldErrors`，值为文本。响应避免暴露堆栈及内部数据库信息。
+`code` 用于分支处理，`message` 是可对用户展示的文案，`fieldErrors` 可省略，键名与对应输入字段一致，值为字符串。客户端保留服务端返回的业务错误码。HTTP 状态用于兜底，单凭 409 无法确定具体冲突原因。响应和日志应避免泄露凭据、内部堆栈或数据库细节。
 
-| HTTP | 示例错误码 | 前端处理 |
+| HTTP | 错误码 | 触发条件与页面反馈 |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | 保留输入，在对应字段提示 |
-| 401 | `INVALID_CREDENTIALS` / `UNAUTHENTICATED` | 登录表单显示凭据错误，后台会话失效时引导登录 |
-| 403 | `FORBIDDEN` / `CSRF_INVALID` | 提示无权限，或重新获取会话及 CSRF 令牌 |
-| 404 | `NOT_FOUND` | 提示记录不存在并返回列表 |
-| 409 | `INVENTORY_CONFLICT` / `ROOM_UNAVAILABLE` / `INVALID_STATE` / `DUPLICATE_RESOURCE` | 保留输入，刷新相关房态和记录 |
-| 429 | `RATE_LIMITED` | 按 `Retry-After` 提示等待 |
-| 500 | `INTERNAL_ERROR` | 显示通用失败提示 |
+| 400 | `VALIDATION_ERROR` | 参数、字段或格式不合法。保留输入并展示字段错误 |
+| 401 | `INVALID_CREDENTIALS` | 登录凭据不正确。统一显示「账号或密码错误」 |
+| 401 | `UNAUTHENTICATED` | 需要登录或会话已失效。保护页面引导登录 |
+| 403 | `FORBIDDEN` | 已认证但操作或资源未经授权。显示无权限 |
+| 403 | `CSRF_INVALID` | 写请求来源或 CSRF 令牌校验失败。恢复会话后允许用户重试 |
+| 404 | `NOT_FOUND` | 资源不存在或未公开。显示未找到 |
+| 409 | `INVENTORY_CONFLICT` | 所选房型和日期库存不足。刷新可售或房态 |
+| 409 | `ROOM_UNAVAILABLE` | 房间维修、待清洁或已占用。刷新房态 |
+| 409 | `INVALID_STATE` | 当前状态不允许该操作。刷新受影响记录 |
+| 409 | `DUPLICATE_RESOURCE` | 唯一字段冲突，例如房号或账号重复 |
+| 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键已用于不同的请求内容 |
+| 429 | `RATE_LIMITED` | 返回 `Retry-After`，以秒数表示等待时间。客户端兼容代理返回的 HTTP 日期，提示稍后重试 |
+| 500 | `INTERNAL_ERROR` | 服务内部错误。显示通用失败提醒 |
+
+网络失败和无法解析的成功响应由共享请求层标识为客户端错误。客户端错误码不属于 HTTP 响应契约。
 
 ## 门户公开查询
 
-| 方法与路径 | 请求参数 | 成功响应 |
+| 方法与路径 | 查询参数 | 200 响应 |
 | --- | --- | --- |
-| `GET /public/room-types` | 分页，可选 `checkinDate`、`checkoutDate`、`guestCount` | 房型分页列表 |
-| `GET /public/room-types/:roomTypeId` | 可选同上日期和人数 | 房型详情 |
+| `GET /public/room-types` | 以下筛选字段，可加分页 | `Page<PublicRoomType>` |
+| `GET /public/room-types/:roomTypeId` | 以下筛选字段 | `PublicRoomType` |
 
-日期须成对提供，离店日晚于入住日，人数为正整数。设置人数时仅返回可容纳该人数的房型。房型公开字段为 `id`、`name`、`description`、`bedType`、`capacity`、`amenities`、`imageUrls`、`nightlyRateCents`、`currency`。提供日期时额外返回 `available`，容量符合但已售罄的房型返回 `false`，便于页面显示「无房」。`nightlyRateCents` 是每晚参考价，可售查询结果以实际创建预订时的服务端校验为准。
+| 筛选字段 | 类型与规则 |
+| --- | --- |
+| `checkinDate`、`checkoutDate` | 可同时省略，提供任一项时必须成对且有序。只传一项返回 400 |
+| `guestCount` | 可省略。提供时为正整数，房型的 `capacity` 必须不小于该人数 |
+
+```ts
+interface PublicRoomType {
+  id: string
+  name: string
+  description: string
+  bedType: string
+  capacity: number
+  amenities: string[]
+  imageUrls: string[]
+  nightlyRateCents: number
+  currency: string
+  available?: boolean
+}
+```
+
+- 只返回已启用、满足人数条件的房型。未启用或不匹配的房型详情返回 404，列表从结果中剔除。不含符合条件房型时列表为 200、`items: []`、`total: 0`。
+- 提供日期时，`available` 是必填布尔值，表示该房型能否覆盖所选全部房晚。售罄房型保留在匹配结果中并返回 `false`。查询未提供日期时省略 `available`。
+- `amenities`、`imageUrls` 始终是字符串数组，允许空数组。首张图片可作为封面。公开响应只包含上述字段，房号、剩余房量、住客及员工资料属于内部数据。
+- `nightlyRateCents` 和 `currency` 均位于房型对象顶层。「每晚」由字段语义确定。前端可按所选房晚估算总价，所选入住区间只是估算区间。首版没有价格有效期、分日价格或锁价接口。
+- 酒店简介和联系方式由门户静态配置。首版公开 API 范围为上述两个房型查询。
+
+示例请求为 `GET /api/v1/public/room-types?checkinDate=2027-01-08&checkoutDate=2027-01-10&guestCount=2&page=1&pageSize=20`。
+
+```json
+{
+  "items": [
+    {
+      "id": "deluxe-king",
+      "name": "高级大床房",
+      "description": "独立卫浴，适合双人入住",
+      "bedType": "1 张大床",
+      "capacity": 2,
+      "amenities": ["免费无线网络"],
+      "imageUrls": ["/images/deluxe-king.jpg"],
+      "nightlyRateCents": 68000,
+      "currency": "CNY",
+      "available": false
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 20
+}
+```
 
 ## 员工认证
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
-| `POST /auth/login` | `{ username, password }` | 200，设置会话 Cookie 并返回 `{ user, csrfToken }` |
-| `GET /auth/session` | 会话 Cookie | 200，返回 `{ user, csrfToken }` |
-| `POST /auth/logout` | 会话 Cookie 和 CSRF 请求头 | 204，注销会话并清除 Cookie |
+| `POST /auth/login` | `{ username: string, password: string }`，两项均必填 | 200，设置会话 Cookie，返回 `Session` |
+| `GET /auth/session` | 有效会话 Cookie | 200，返回 `Session` |
+| `POST /auth/logout` | 有效会话 Cookie 和 `X-CSRF-Token`，无请求体 | 204，注销服务端会话并清除 Cookie |
 
-`user` 包含 `id`、`username`、`displayName`、`role`，首版角色为 `front_desk` 和 `manager`。浏览器使用服务端设置的 `HttpOnly` 会话 Cookie，生产启用 `Secure` 和适当的 `SameSite`。已认证的写请求发送 `X-CSRF-Token`，登录入口校验请求来源并限速。认证响应使用 `Cache-Control: no-store`。密码、会话标识与 CSRF 令牌不写入日志。
+```ts
+type StaffRole = 'front_desk' | 'manager'
+
+interface Session {
+  user: {
+    id: string
+    username: string
+    displayName: string
+    role: StaffRole
+  }
+  csrfToken: string
+}
+```
+
+- 登录接口校验请求来源和登录频率，密码使用安全密码哈希存储。会话 Cookie 使用 `HttpOnly` 和适当的 `SameSite`，生产使用 `Secure`。认证响应使用 `Cache-Control: no-store`。
+- 浏览器同源请求携带 Cookie。退出和管理后台的写请求发送当前会话的 `X-CSRF-Token`。密码、会话标识及 CSRF 令牌不得写入日志和浏览器持久化存储。
+- 登录失败返回 `INVALID_CREDENTIALS`。会话缺失、过期或账号停用返回 `UNAUTHENTICATED`。已登录但角色或目标资源权限不足时返回 `FORBIDDEN`。前端按分支处理，管理接口逐请求验证会话和权限。
 
 ## 管理后台
 
-所有接口要求有效员工会话。下表中「双方」指前台和经理；权限由服务端在每次请求中校验。
+「双方」代表 `front_desk` 和 `manager`。表中 `Page<T>` 的接口均接受通用分页字段。枚举和对象类型见下文。
 
-| 方法与路径 | 权限 | 用途 |
-| --- | --- | --- |
-| `GET /admin/room-status` | 双方 | 按 `date` 查询房态，可筛选 `roomTypeId`、`floor`、`status`，支持分页 |
-| `GET /admin/room-types`、`GET /admin/rooms` | 双方 | 分页查询房型和房间 |
-| `POST /admin/room-types`、`PATCH /admin/room-types/:id` | 经理 | 创建、编辑或停用房型 |
-| `POST /admin/rooms`、`PATCH /admin/rooms/:id` | 经理 | 创建、编辑或停用房间，设置维修状态 |
-| `POST /admin/rooms/:id/mark-clean` | 双方 | 确认房间已清洁，返回更新后的房间 |
-| `GET /admin/reservations` | 双方 | 分页查询，可按 `status`、入住日范围过滤 |
-| `POST /admin/reservations` | 双方 | 创建预订，返回 201 和预订记录 |
-| `GET /admin/reservations/:id`、`PATCH /admin/reservations/:id` | 双方 | 查询预订详情，或修改仍处于已预订状态的记录 |
-| `POST /admin/reservations/:id/cancel` | 双方 | 取消预订，返回更新后的预订 |
-| `POST /admin/reservations/:id/check-in` | 双方 | 提交 `{ roomId }`，返回入住后的预订 |
-| `POST /admin/reservations/:id/check-out` | 双方 | 办理退房，返回退房后的预订 |
-| `GET /admin/staff`、`POST /admin/staff`、`PATCH /admin/staff/:id` | 经理 | 查询、创建、编辑或停用员工账号 |
+| 方法与路径 | 权限 | 附加参数或请求体 | 成功响应 |
+| --- | --- | --- | --- |
+| `GET /admin/room-status` | 双方 | 必填 `date`，可选 `roomTypeId`、`floor`、`status` | 200 `Page<RoomStatusItem>` |
+| `GET /admin/room-types` | 双方 | 分页 | 200 `Page<AdminRoomType>` |
+| `POST /admin/room-types` | 经理 | `RoomTypeInput` | 201 `AdminRoomType` |
+| `PATCH /admin/room-types/:id` | 经理 | `Partial<RoomTypeInput>` | 200 `AdminRoomType` |
+| `GET /admin/rooms` | 双方 | 分页 | 200 `Page<Room>` |
+| `POST /admin/rooms` | 经理 | `RoomInput` | 201 `Room` |
+| `PATCH /admin/rooms/:id` | 经理 | `Partial<RoomInput>` | 200 `Room` |
+| `POST /admin/rooms/:id/mark-clean` | 双方 | 无请求体 | 200 `Room` |
+| `GET /admin/reservations` | 双方 | 可选 `status`、`checkinDateFrom`、`checkinDateTo` | 200 `Page<ReservationSummary>` |
+| `POST /admin/reservations` | 双方 | `ReservationInput` | 201 `Reservation` |
+| `GET /admin/reservations/:id` | 双方 | 路径 ID | 200 `Reservation` |
+| `PATCH /admin/reservations/:id` | 双方 | `Partial<ReservationInput>` | 200 `Reservation` |
+| `POST /admin/reservations/:id/cancel` | 双方 | 无请求体 | 200 `Reservation` |
+| `POST /admin/reservations/:id/check-in` | 双方 | `{ roomId: string }` | 200 `Reservation` |
+| `POST /admin/reservations/:id/check-out` | 双方 | 无请求体 | 200 `Reservation` |
+| `GET /admin/staff` | 经理 | 分页 | 200 `Page<Staff>` |
+| `POST /admin/staff` | 经理 | `StaffInput` | 201 `Staff` |
+| `PATCH /admin/staff/:id` | 经理 | `Partial<StaffInput>` | 200 `Staff` |
 
-### 核心字段
+以下 `date`、`checkinDateFrom`、`checkinDateTo` 使用 `YYYY-MM-DD`。预订列表的起止过滤均含边界，可独立提供，起始日晚于截止日时返回 400。`floor` 为非空字符串，以支持 `B1` 等楼层标记。`roomTypeId` 为字符串。状态筛选采用对应资源枚举。
 
-| 资源 | 主要字段与写入规则 |
-| --- | --- |
-| 房型 | 公开房型字段加 `enabled`。创建时提交名称、床型、容量、每晚参考价、币种及启用状态，说明、设施和图片可选 |
-| 房间 | `id`、`roomNumber`、`roomTypeId`、`floor`、`enabled`、`maintenance`、`cleaningStatus`。房号唯一，清洁状态由业务操作更新 |
-| 房态 | `roomId`、`roomNumber`、`roomTypeId`、`floor`、`status`，状态包括 `available`、`reserved`、`occupied`、`needs_cleaning`、`maintenance` |
-| 预订 | 创建时提交 `roomTypeId`、`checkinDate`、`checkoutDate`、`guestCount`、`contactName`、`contactPhone`。服务端返回 `id`、`status`、可为空的 `roomId`、`createdAt`、`updatedAt`；详情返回联系人，列表省略电话 |
-| 员工 | `id`、`username`、`displayName`、`role`、`enabled`。创建时需提供 `password`，密码及其哈希均不出现在响应中 |
+### 房型、房间与房态
 
-### 状态与并发
+```ts
+type AdminRoomType = Omit<PublicRoomType, 'available'> & { enabled: boolean }
 
-- 预订状态允许 `reserved → checked_in → checked_out` 或 `reserved → cancelled`。修改日期、入住、退房及取消均由服务端验证当前状态。
-- 创建预订在事务中检查并占用房型库存。入住时验证目标房间属于相同房型、已启用、已清洁、未维修且没有重叠占用。退房与标记待清洁一起提交。清洁状态取值为 `clean` 或 `needs_cleaning`，独立于维修状态。
-- 创建预订、取消、入住和退房接受 `Idempotency-Key`。前端为每次业务提交生成唯一键，重试沿用同一键。服务端按员工和操作作用域保存键和请求结果，同键同请求返回原结果，同键不同内容返回 409 `IDEMPOTENCY_CONFLICT`。写请求超时后，前端复用原键重试或先刷新记录确认结果。
-- 停用使用 `enabled: false`，历史预订保持可查。存在未完成预订或入住记录时，后台停用操作应返回 409，由前台先完成受影响业务。
+type RoomTypeInput = Pick<AdminRoomType, 'name' | 'bedType' | 'capacity' | 'nightlyRateCents' | 'currency' | 'enabled'> &
+  Partial<Pick<AdminRoomType, 'description' | 'amenities' | 'imageUrls'>>
 
-## 联调约定
+interface RoomInput {
+  roomNumber: string
+  roomTypeId: string
+  floor: string
+  enabled: boolean
+  maintenance?: boolean
+}
 
-门户至少联调有房、售罄、无匹配和查询失败。登录至少联调凭据错误、会话恢复、过期和退出。管理后台至少联调完整的预订到退房流程、并发冲突、重复提交和角色权限。新增或调整响应字段时，管理后台组同步更新本文和模拟数据。破坏性改动通过新 API 版本发布。
+type CleaningStatus = 'clean' | 'needs_cleaning'
+
+type Room = Required<RoomInput> & { id: string; cleaningStatus: CleaningStatus }
+
+type RoomStatus = 'available' | 'reserved' | 'occupied' | 'needs_cleaning' | 'maintenance'
+
+type RoomStatusItem = Pick<Room, 'roomNumber' | 'roomTypeId' | 'floor'> & {
+  roomId: string
+  status: RoomStatus
+}
+```
+
+- `capacity` 是正整数。房型创建时，省略的描述为 `""`，设施和图片分别为空数组。房号唯一。新房间默认 `maintenance: false`、`cleaningStatus: "clean"`，清洁状态由业务操作更新。
+- 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。占用按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
+- 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`。
+
+### 预订与入住
+
+```ts
+type ReservationStatus = 'reserved' | 'checked_in' | 'checked_out' | 'cancelled'
+
+interface ReservationInput {
+  roomTypeId: string
+  checkinDate: string
+  checkoutDate: string
+  guestCount: number
+  contactName: string
+  contactPhone: string
+}
+
+type ReservationSummary = Omit<ReservationInput, 'contactPhone'> & {
+  id: string
+  status: ReservationStatus
+  roomId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+type Reservation = ReservationSummary & {
+  contactPhone: string
+  checkedInAt: string | null
+  checkedInBy: string | null
+  checkedOutAt: string | null
+  checkedOutBy: string | null
+}
+```
+
+- 新建预订为 `reserved`，`roomId` 为 `null`，在入住时绑定房间。状态只允许 `reserved → checked_in → checked_out` 或 `reserved → cancelled`。只有 `reserved` 可修改。办理动作由服务端记录员工 ID 与时间，列表省略电话，详情及写响应按权限返回联系人信息。
+- 创建、修改和取消预订时在事务内调整对应日期的房型库存。入住时校验房型、日期、房间启用、清洁、维修及重叠占用。退房和房间设为待清洁在同一事务完成。并发请求不能重复占用同一库存或房间。
+- 新建预订、取消、入住和退房须发送 `Idempotency-Key`。缺少该头返回 400 `VALIDATION_ERROR`。前端一次业务提交生成一个键，网络重试复用该键。服务端在同一员工、方法及具体路径下保证同键同内容只提交一次，并返回已提交的原状态码和响应体。已有键用于不同内容时返回 `IDEMPOTENCY_CONFLICT`。修正表单后发起新操作使用新键。
+
+### 员工
+
+```ts
+type Staff = Session['user'] & { enabled: boolean }
+type StaffInput = Omit<Staff, 'id'> & { password: string }
+```
+
+账号唯一。密码只接收于写请求，员工响应始终省略密码及哈希。账号停用后已有会话失效。管理后台组同步维护权限校验和可供前端联调的演示角色数据。
+
+## 联调验收
+
+- 门户列表和详情校验实际请求键名、公开字段形状及可售布尔值。验证不带日期、日期缺一项、离店日非法、`pageSize=100` 和 `pageSize=101`，以及售罄和无匹配。
+- 登录验证正常登录、错误凭据、会话过期、退出、CSRF 失败和 429。后台写请求验证权限、字段校验和 409 业务码，并验证预订到清洁恢复完整流程。
+- 模拟、测试与真实实现使用相同字段、状态码和错误码。变更接口时同步更新本契约及受到影响的调用和模拟数据。破坏兼容性的已发布接口变更发布新版本。
