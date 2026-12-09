@@ -8,9 +8,38 @@ import { hashPassword } from '../lib/password.ts'
  * 本地演示数据。
  * 不动已有记录（ON CONFLICT DO NOTHING），可重复执行；
  * 账号密码只从环境变量读取，示例值见 .env.example。
+ *
+ * 两家门店：`hotel-main`（示例酒店，主体演示数据）与 `hotel-riverside`（河畔分店），
+ * 用于验证多门店的数据隔离与库存互不影响。
  */
+interface HotelSeed {
+  id: string
+  name: string
+  address: string
+  timeZone: string
+  currency: string
+}
+
+const hotelSeeds: HotelSeed[] = [
+  {
+    id: 'hotel-main',
+    name: '示例酒店',
+    address: '',
+    timeZone: 'Asia/Shanghai',
+    currency: 'CNY',
+  },
+  {
+    id: 'hotel-riverside',
+    name: '河畔分店',
+    address: '',
+    timeZone: 'Asia/Shanghai',
+    currency: 'CNY',
+  },
+]
+
 interface RoomTypeSeed {
   id: string
+  hotelId: string
   name: string
   description: string
   bedType: string
@@ -22,6 +51,7 @@ interface RoomTypeSeed {
 const roomTypes: RoomTypeSeed[] = [
   {
     id: 'deluxe-king',
+    hotelId: 'hotel-main',
     name: '高级大床房',
     description: '28 平方米，配备一张 1.8 米大床，可容纳 2 位成人入住。',
     bedType: '1 张 1.8 米大床',
@@ -31,6 +61,7 @@ const roomTypes: RoomTypeSeed[] = [
   },
   {
     id: 'deluxe-twin',
+    hotelId: 'hotel-main',
     name: '豪华双床房',
     description: '32 平方米，配备两张 1.2 米单人床，适合同行出差或结伴出行。',
     bedType: '2 张 1.2 米单人床',
@@ -40,6 +71,7 @@ const roomTypes: RoomTypeSeed[] = [
   },
   {
     id: 'executive-suite',
+    hotelId: 'hotel-main',
     name: '行政套房',
     description: '56 平方米，由卧室与独立客厅组成，可使用行政酒廊。',
     bedType: '1 张 2.0 米大床',
@@ -49,6 +81,7 @@ const roomTypes: RoomTypeSeed[] = [
   },
   {
     id: 'family-room',
+    hotelId: 'hotel-main',
     name: '家庭房',
     description: '45 平方米，配备一张 1.8 米大床与两张 1.2 米单人床，可容纳 4 位成人入住。',
     bedType: '1 张 1.8 米大床 + 2 张 1.2 米单人床',
@@ -56,21 +89,84 @@ const roomTypes: RoomTypeSeed[] = [
     amenities: ['免费无线网络', '独立卫浴', '空调', '迷你吧', '儿童洗漱用品', '电热水壶', '吹风机'],
     nightlyRateCents: 98_000,
   },
+  {
+    id: 'riverside-queen',
+    hotelId: 'hotel-riverside',
+    name: '河畔大床房',
+    description: '26 平方米，临江一侧，配备一张 1.8 米大床。',
+    bedType: '1 张 1.8 米大床',
+    capacity: 2,
+    amenities: ['免费无线网络', '独立卫浴', '空调', '电热水壶', '吹风机', '江景'],
+    nightlyRateCents: 58_000,
+  },
+  {
+    id: 'riverside-twin',
+    hotelId: 'hotel-riverside',
+    name: '河畔双床房',
+    description: '30 平方米，临江一侧，配备两张 1.2 米单人床。',
+    bedType: '2 张 1.2 米单人床',
+    capacity: 2,
+    amenities: ['免费无线网络', '独立卫浴', '空调', '电热水壶', '吹风机', '江景', '书桌'],
+    nightlyRateCents: 62_000,
+  },
 ]
 
-const roomSeeds: Array<{ roomNumber: string; roomTypeId: string; floor: string }> = [
-  { roomNumber: '201', roomTypeId: 'deluxe-king', floor: '2' },
-  { roomNumber: '202', roomTypeId: 'deluxe-king', floor: '2' },
-  { roomNumber: '203', roomTypeId: 'deluxe-king', floor: '2' },
-  { roomNumber: '205', roomTypeId: 'deluxe-twin', floor: '2' },
-  { roomNumber: '206', roomTypeId: 'deluxe-twin', floor: '2' },
-  { roomNumber: '207', roomTypeId: 'deluxe-twin', floor: '2' },
-  { roomNumber: '301', roomTypeId: 'executive-suite', floor: '3' },
-  { roomNumber: '302', roomTypeId: 'executive-suite', floor: '3' },
-  { roomNumber: '303', roomTypeId: 'family-room', floor: '3' },
-  { roomNumber: '305', roomTypeId: 'family-room', floor: '3' },
-  { roomNumber: '306', roomTypeId: 'family-room', floor: '3' },
-  { roomNumber: '307', roomTypeId: 'family-room', floor: '3' },
+interface RoomSeed {
+  id: string
+  hotelId: string
+  roomNumber: string
+  roomTypeId: string
+  floor: string
+}
+
+const roomSeeds: RoomSeed[] = [
+  { id: 'room-201', hotelId: 'hotel-main', roomNumber: '201', roomTypeId: 'deluxe-king', floor: '2' },
+  { id: 'room-202', hotelId: 'hotel-main', roomNumber: '202', roomTypeId: 'deluxe-king', floor: '2' },
+  { id: 'room-203', hotelId: 'hotel-main', roomNumber: '203', roomTypeId: 'deluxe-king', floor: '2' },
+  { id: 'room-205', hotelId: 'hotel-main', roomNumber: '205', roomTypeId: 'deluxe-twin', floor: '2' },
+  { id: 'room-206', hotelId: 'hotel-main', roomNumber: '206', roomTypeId: 'deluxe-twin', floor: '2' },
+  { id: 'room-207', hotelId: 'hotel-main', roomNumber: '207', roomTypeId: 'deluxe-twin', floor: '2' },
+  { id: 'room-301', hotelId: 'hotel-main', roomNumber: '301', roomTypeId: 'executive-suite', floor: '3' },
+  { id: 'room-302', hotelId: 'hotel-main', roomNumber: '302', roomTypeId: 'executive-suite', floor: '3' },
+  { id: 'room-303', hotelId: 'hotel-main', roomNumber: '303', roomTypeId: 'family-room', floor: '3' },
+  { id: 'room-305', hotelId: 'hotel-main', roomNumber: '305', roomTypeId: 'family-room', floor: '3' },
+  { id: 'room-306', hotelId: 'hotel-main', roomNumber: '306', roomTypeId: 'family-room', floor: '3' },
+  { id: 'room-307', hotelId: 'hotel-main', roomNumber: '307', roomTypeId: 'family-room', floor: '3' },
+  {
+    id: 'room-riverside-501',
+    hotelId: 'hotel-riverside',
+    roomNumber: '501',
+    roomTypeId: 'riverside-queen',
+    floor: '5',
+  },
+  {
+    id: 'room-riverside-502',
+    hotelId: 'hotel-riverside',
+    roomNumber: '502',
+    roomTypeId: 'riverside-queen',
+    floor: '5',
+  },
+  {
+    id: 'room-riverside-601',
+    hotelId: 'hotel-riverside',
+    roomNumber: '601',
+    roomTypeId: 'riverside-twin',
+    floor: '6',
+  },
+  {
+    id: 'room-riverside-602',
+    hotelId: 'hotel-riverside',
+    roomNumber: '602',
+    roomTypeId: 'riverside-twin',
+    floor: '6',
+  },
+]
+
+/** 汇率演示数据：1 CNY 兑换的目标币数量（百万分之一精度）。 */
+const exchangeRateSeeds: Array<{ currency: string; rateMicro: number }> = [
+  { currency: 'USD', rateMicro: 139_200 },
+  { currency: 'EUR', rateMicro: 128_600 },
+  { currency: 'JPY', rateMicro: 21_350_000 },
 ]
 
 function requireEnv(name: string): string {
@@ -83,6 +179,7 @@ function requireEnv(name: string): string {
 
 interface StaffSeed {
   id: string
+  hotelId: string
   username: string
   displayName: string
   role: 'housekeeping' | 'room_attendant' | 'front_desk' | 'manager' | 'ops_admin'
@@ -93,6 +190,7 @@ function readStaffSeeds(): StaffSeed[] {
   return [
     {
       id: 'staff-manager-demo',
+      hotelId: 'hotel-main',
       username: requireEnv('SEED_MANAGER_USERNAME'),
       displayName: process.env.SEED_MANAGER_NAME?.trim() || '李经理',
       role: 'manager',
@@ -100,6 +198,7 @@ function readStaffSeeds(): StaffSeed[] {
     },
     {
       id: 'staff-frontdesk-demo',
+      hotelId: 'hotel-main',
       username: requireEnv('SEED_FRONT_DESK_USERNAME'),
       displayName: process.env.SEED_FRONT_DESK_NAME?.trim() || '王前台',
       role: 'front_desk',
@@ -107,6 +206,7 @@ function readStaffSeeds(): StaffSeed[] {
     },
     {
       id: 'staff-housekeeping-demo',
+      hotelId: 'hotel-main',
       username: requireEnv('SEED_HOUSEKEEPING_USERNAME'),
       displayName: process.env.SEED_HOUSEKEEPING_NAME?.trim() || '张保洁',
       role: 'housekeeping',
@@ -114,6 +214,7 @@ function readStaffSeeds(): StaffSeed[] {
     },
     {
       id: 'staff-attendant-demo',
+      hotelId: 'hotel-main',
       username: requireEnv('SEED_ATTENDANT_USERNAME'),
       displayName: process.env.SEED_ATTENDANT_NAME?.trim() || '刘楼层',
       role: 'room_attendant',
@@ -121,6 +222,7 @@ function readStaffSeeds(): StaffSeed[] {
     },
     {
       id: 'staff-ops-demo',
+      hotelId: 'hotel-main',
       username: requireEnv('SEED_OPS_USERNAME'),
       displayName: process.env.SEED_OPS_NAME?.trim() || '运维值班',
       role: 'ops_admin',
@@ -130,10 +232,12 @@ function readStaffSeeds(): StaffSeed[] {
 }
 
 export interface SeedResult {
+  hotels: number
   roomTypes: number
   rooms: number
   staff: number
   reservations: number
+  exchangeRates: number
 }
 
 export function seedDemoData(): SeedResult {
@@ -141,21 +245,42 @@ export function seedDemoData(): SeedResult {
 
   return withTransaction((db) => {
     const timestamp = nowIso()
+    let insertedHotels = 0
     let insertedRoomTypes = 0
     let insertedRooms = 0
     let insertedStaff = 0
     let insertedReservations = 0
+    let insertedExchangeRates = 0
+
+    const insertHotel = db.prepare(`
+      INSERT INTO hotels (id, name, address, time_zone, currency, enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT (id) DO NOTHING
+    `)
+    for (const hotel of hotelSeeds) {
+      const result = insertHotel.run(
+        hotel.id,
+        hotel.name,
+        hotel.address,
+        hotel.timeZone,
+        hotel.currency,
+        timestamp,
+        timestamp,
+      )
+      insertedHotels += Number(result.changes)
+    }
 
     const insertRoomType = db.prepare(`
       INSERT INTO room_types (
-        id, name, description, bed_type, capacity, amenities, image_urls,
+        id, hotel_id, name, description, bed_type, capacity, amenities, image_urls,
         nightly_rate_cents, currency, enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 'CNY', 1, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'CNY', 1, ?, ?)
       ON CONFLICT (id) DO NOTHING
     `)
     for (const roomType of roomTypes) {
       const result = insertRoomType.run(
         roomType.id,
+        roomType.hotelId,
         roomType.name,
         roomType.description,
         roomType.bedType,
@@ -170,13 +295,15 @@ export function seedDemoData(): SeedResult {
 
     const insertRoom = db.prepare(`
       INSERT INTO rooms (
-        id, room_number, room_type_id, floor, enabled, maintenance, cleaning_status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 1, 0, 'clean', ?, ?)
-      ON CONFLICT (room_number) DO NOTHING
+        id, hotel_id, room_number, room_type_id, floor, enabled, maintenance,
+        cleaning_status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 1, 0, 'clean', ?, ?)
+      ON CONFLICT (hotel_id, room_number) DO NOTHING
     `)
     for (const room of roomSeeds) {
       const result = insertRoom.run(
-        `room-${room.roomNumber}`,
+        room.id,
+        room.hotelId,
         room.roomNumber,
         room.roomTypeId,
         room.floor,
@@ -187,13 +314,15 @@ export function seedDemoData(): SeedResult {
     }
 
     const insertStaff = db.prepare(`
-      INSERT INTO staff (id, username, display_name, role, password_hash, enabled, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-      ON CONFLICT (username) DO NOTHING
+      INSERT INTO staff (
+        id, hotel_id, username, display_name, role, password_hash, enabled, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT (hotel_id, username) DO NOTHING
     `)
     for (const staff of staffSeeds) {
       const result = insertStaff.run(
         staff.id,
+        staff.hotelId,
         staff.username,
         staff.displayName,
         staff.role,
@@ -207,19 +336,20 @@ export function seedDemoData(): SeedResult {
     const reservationCount = db.prepare('SELECT COUNT(*) AS count FROM reservations').get() as {
       count: number
     }
+    const today = todayInHotelTimeZone()
     if (reservationCount.count === 0) {
-      const today = todayInHotelTimeZone()
       const insertReservation = db.prepare(`
         INSERT INTO reservations (
-          id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
+          id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
           contact_name, contact_phone, status, checked_in_at, checked_in_by,
           checked_out_at, checked_out_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
 
       const demoReservations = [
         {
           id: 'reservation-checked-in',
+          hotelId: 'hotel-main',
           roomTypeId: 'deluxe-king',
           roomId: 'room-201',
           checkinDate: addDays(today, -1),
@@ -233,6 +363,7 @@ export function seedDemoData(): SeedResult {
         },
         {
           id: 'reservation-arriving',
+          hotelId: 'hotel-main',
           roomTypeId: 'deluxe-twin',
           roomId: null,
           checkinDate: today,
@@ -246,6 +377,7 @@ export function seedDemoData(): SeedResult {
         },
         {
           id: 'reservation-checked-out',
+          hotelId: 'hotel-main',
           roomTypeId: 'executive-suite',
           roomId: 'room-301',
           checkinDate: addDays(today, -3),
@@ -259,6 +391,7 @@ export function seedDemoData(): SeedResult {
         },
         {
           id: 'reservation-cancelled',
+          hotelId: 'hotel-main',
           roomTypeId: 'family-room',
           roomId: null,
           checkinDate: addDays(today, 3),
@@ -275,6 +408,7 @@ export function seedDemoData(): SeedResult {
       for (const reservation of demoReservations) {
         insertReservation.run(
           reservation.id,
+          reservation.hotelId,
           reservation.roomTypeId,
           reservation.roomId,
           reservation.checkinDate,
@@ -299,11 +433,42 @@ export function seedDemoData(): SeedResult {
       ).run(timestamp)
     }
 
+    // 河畔分店的一条待入住预订：用于验证跨店隔离与库存互不影响。
+    const insertRiversideReservation = db.prepare(`
+      INSERT INTO reservations (
+        id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
+        contact_name, contact_phone, status, checked_in_at, checked_in_by,
+        checked_out_at, checked_out_by, created_at, updated_at
+      ) VALUES (?, 'hotel-riverside', 'riverside-queen', NULL, ?, ?, 2, '何雨', '13800000005',
+                'reserved', NULL, NULL, NULL, NULL, ?, ?)
+      ON CONFLICT (id) DO NOTHING
+    `)
+    const riversideReservation = insertRiversideReservation.run(
+      'reservation-riverside-reserved',
+      addDays(today, 1),
+      addDays(today, 2),
+      timestamp,
+      timestamp,
+    )
+    insertedReservations += Number(riversideReservation.changes)
+
+    const insertExchangeRate = db.prepare(`
+      INSERT INTO exchange_rates (currency, rate_micro, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT (currency) DO NOTHING
+    `)
+    for (const rate of exchangeRateSeeds) {
+      const result = insertExchangeRate.run(rate.currency, rate.rateMicro, timestamp)
+      insertedExchangeRates += Number(result.changes)
+    }
+
     return {
+      hotels: insertedHotels,
       roomTypes: insertedRoomTypes,
       rooms: insertedRooms,
       staff: insertedStaff,
       reservations: insertedReservations,
+      exchangeRates: insertedExchangeRates,
     }
   })
 }

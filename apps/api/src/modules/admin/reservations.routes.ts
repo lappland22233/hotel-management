@@ -12,6 +12,7 @@ import {
   saveIdempotent,
 } from '../../http/idempotency.ts'
 import { parseWith } from '../../http/validation.ts'
+import { resolveHotelId } from '../../http/scope.ts'
 import {
   cancelReservation,
   checkIn,
@@ -22,7 +23,13 @@ import {
   updateReservation,
 } from './reservations.service.ts'
 import { toReservation } from '../shared/mappers.ts'
-import { idParamsSchema, localDateSchema, paginationSchema, toPagination } from '../shared/schemas.ts'
+import {
+  hotelScopeShape,
+  idParamsSchema,
+  localDateSchema,
+  paginationSchema,
+  toPagination,
+} from '../shared/schemas.ts'
 
 const reservationStatusValues = ['reserved', 'checked_in', 'checked_out', 'cancelled'] as const
 
@@ -38,6 +45,7 @@ const reservationInputSchema = z.strictObject({
     .min(1, '请填写联系电话')
     .max(50, '联系电话过长')
     .regex(/^[0-9+\-\s()]{3,50}$/, '联系电话格式不正确'),
+  ...hotelScopeShape,
 })
 
 const updateReservationSchema = reservationInputSchema.partial()
@@ -46,11 +54,13 @@ const listQuerySchema = z.strictObject({
   status: z.enum(reservationStatusValues).optional(),
   checkinDateFrom: localDateSchema.optional(),
   checkinDateTo: localDateSchema.optional(),
+  ...hotelScopeShape,
   ...paginationSchema.shape,
 })
 
 const checkInSchema = z.strictObject({
   roomId: z.string().trim().min(1, '请选择房间').max(200, '内容过长'),
+  ...hotelScopeShape,
 })
 
 /** 幂等动作的返回：状态码与响应体由包装函数统一回放。 */
@@ -117,6 +127,7 @@ adminReservationsRouter.get(
         { status: query.status, checkinDateFrom, checkinDateTo },
         page,
         pageSize,
+        resolveHotelId(res, req),
       ),
     )
   },
@@ -127,16 +138,16 @@ adminReservationsRouter.get(
   requirePermission('reservation:view'),
   (req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
-    res.json(toReservation(loadReservationRow(id)))
+    res.json(toReservation(loadReservationRow(id, resolveHotelId(res, req))))
   },
 )
 
 adminReservationsRouter.post(
   '/reservations',
   requirePermission('reservation:manage'),
-  idempotentAction((req) => {
+  idempotentAction((req, res) => {
     const input = parseWith(reservationInputSchema, req.body)
-    return { status: 201, body: createReservation(input) }
+    return { status: 201, body: createReservation(input, resolveHotelId(res, req)) }
   }),
 )
 
@@ -146,16 +157,16 @@ adminReservationsRouter.patch(
   (req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
     const patch = parseWith(updateReservationSchema, req.body)
-    res.json(updateReservation(id, patch))
+    res.json(updateReservation(id, patch, resolveHotelId(res, req)))
   },
 )
 
 adminReservationsRouter.post(
   '/reservations/:id/cancel',
   requirePermission('reservation:manage'),
-  idempotentAction((req) => {
+  idempotentAction((req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
-    return { status: 200, body: cancelReservation(id) }
+    return { status: 200, body: cancelReservation(id, resolveHotelId(res, req)) }
   }),
 )
 
@@ -165,7 +176,10 @@ adminReservationsRouter.post(
   idempotentAction((req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
     const input = parseWith(checkInSchema, req.body)
-    return { status: 200, body: checkIn(id, input.roomId, getAuth(res).staff.id) }
+    return {
+      status: 200,
+      body: checkIn(id, input.roomId, getAuth(res).staff.id, resolveHotelId(res, req)),
+    }
   }),
 )
 
@@ -174,6 +188,6 @@ adminReservationsRouter.post(
   requirePermission('reservation:operate'),
   idempotentAction((req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
-    return { status: 200, body: checkOut(id, getAuth(res).staff.id) }
+    return { status: 200, body: checkOut(id, getAuth(res).staff.id, resolveHotelId(res, req)) }
   }),
 )

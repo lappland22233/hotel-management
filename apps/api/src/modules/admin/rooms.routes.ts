@@ -4,12 +4,14 @@ import { z } from 'zod'
 
 import { requirePermission } from '../../http/auth.ts'
 import { errors } from '../../http/errors.ts'
+import { resolveHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
 import { nowIso } from '../../lib/date.ts'
 import { toRoom } from '../shared/mappers.ts'
 import type { RoomRow } from '../shared/mappers.ts'
 import {
+  hotelScopeShape,
   idParamsSchema,
   nonEmptyTextSchema,
   paginationSchema,
@@ -22,29 +24,38 @@ const createRoomSchema = z.strictObject({
   floor: nonEmptyTextSchema,
   enabled: z.boolean(),
   maintenance: z.boolean().optional(),
+  ...hotelScopeShape,
 })
 
 const updateRoomSchema = createRoomSchema.partial()
 
-function loadRoom(id: string): RoomRow {
+const listQuerySchema = z.strictObject({
+  ...hotelScopeShape,
+  ...paginationSchema.shape,
+})
+
+/** 按 id 读取房间并校验门店归属；跨店与不存在同样返回 404。 */
+function loadRoom(id: string, hotelId: string): RoomRow {
   const row = getDb().prepare('SELECT * FROM rooms WHERE id = ?').get(id) as RoomRow | undefined
-  if (!row) {
+  if (!row || row.hotel_id !== hotelId) {
     throw errors.notFound('未找到该房间')
   }
   return row
 }
 
-function roomNumberTaken(roomNumber: string, exceptId?: string): boolean {
+/** 房号在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, room_number)）；跨店同号互不影响。 */
+function roomNumberTaken(roomNumber: string, hotelId: string, exceptId?: string): boolean {
   const row = getDb()
-    .prepare('SELECT id FROM rooms WHERE room_number = ? AND id <> ?')
-    .get(roomNumber, exceptId ?? '') as { id: string } | undefined
+    .prepare('SELECT id FROM rooms WHERE hotel_id = ? AND room_number = ? AND id <> ?')
+    .get(hotelId, roomNumber, exceptId ?? '') as { id: string } | undefined
   return row !== undefined
 }
 
-function assertRoomTypeExists(roomTypeId: string): void {
-  const row = getDb().prepare('SELECT id FROM room_types WHERE id = ?').get(roomTypeId) as
-    | { id: string }
-    | undefined
+/** 房型必须存在于同一门店，否则会把房间挂到别家门店的房型上。 */
+function assertRoomTypeExists(roomTypeId: string, hotelId: string): void {
+  const row = getDb()
+    .prepare('SELECT id FROM room_types WHERE id = ? AND hotel_id = ?')
+    .get(roomTypeId, hotelId) as { id: string } | undefined
   if (!row) {
     throw errors.validation('房型不存在', { roomTypeId: '请选择有效的房型' })
   }
@@ -64,20 +75,30 @@ function activeRoomReservationCount(roomId: string): number {
 export const adminRoomsRouter: Router = Router()
 
 adminRoomsRouter.get('/rooms', requirePermission('room:view'), (req, res) => {
-  const query = parseWith(paginationSchema, req.query)
+  const query = parseWith(listQuerySchema, req.query)
   const { page, pageSize, offset } = toPagination(query)
+  const hotelId = resolveHotelId(res, req)
   const db = getDb()
-  const total = (db.prepare('SELECT COUNT(*) AS count FROM rooms').get() as { count: number }).count
+  const total = (
+    db.prepare('SELECT COUNT(*) AS count FROM rooms WHERE hotel_id = ?').get(hotelId) as {
+      count: number
+    }
+  ).count
   const rows = db
-    .prepare('SELECT * FROM rooms ORDER BY floor ASC, room_number ASC, id ASC LIMIT ? OFFSET ?')
-    .all(pageSize, offset) as unknown as RoomRow[]
+    .prepare(
+      `SELECT * FROM rooms WHERE hotel_id = ?
+        ORDER BY floor ASC, room_number ASC, id ASC
+        LIMIT ? OFFSET ?`,
+    )
+    .all(hotelId, pageSize, offset) as unknown as RoomRow[]
   res.json({ items: rows.map(toRoom), total, page, pageSize })
 })
 
 adminRoomsRouter.post('/rooms', requirePermission('room:manage'), (req, res) => {
   const input = parseWith(createRoomSchema, req.body)
-  assertRoomTypeExists(input.roomTypeId)
-  if (roomNumberTaken(input.roomNumber)) {
+  const hotelId = resolveHotelId(res, req)
+  assertRoomTypeExists(input.roomTypeId, hotelId)
+  if (roomNumberTaken(input.roomNumber, hotelId)) {
     throw errors.duplicateResource('房号已存在')
   }
   const id = randomUUID()
@@ -85,11 +106,12 @@ adminRoomsRouter.post('/rooms', requirePermission('room:manage'), (req, res) => 
   withTransaction((db) => {
     db.prepare(
       `INSERT INTO rooms (
-         id, room_number, room_type_id, floor, enabled, maintenance,
+         id, hotel_id, room_number, room_type_id, floor, enabled, maintenance,
          cleaning_status, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'clean', ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'clean', ?, ?)`,
     ).run(
       id,
+      hotelId,
       input.roomNumber,
       input.roomTypeId,
       input.floor,
@@ -99,22 +121,23 @@ adminRoomsRouter.post('/rooms', requirePermission('room:manage'), (req, res) => 
       timestamp,
     )
   })
-  res.status(201).json(toRoom(loadRoom(id)))
+  res.status(201).json(toRoom(loadRoom(id, hotelId)))
 })
 
 adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res) => {
   const { id } = parseWith(idParamsSchema, req.params)
   const input = parseWith(updateRoomSchema, req.body)
-  const existing = loadRoom(id)
+  const hotelId = resolveHotelId(res, req)
+  const existing = loadRoom(id, hotelId)
 
   if (input.roomTypeId !== undefined) {
-    assertRoomTypeExists(input.roomTypeId)
+    assertRoomTypeExists(input.roomTypeId, hotelId)
     if (input.roomTypeId !== existing.room_type_id && activeRoomReservationCount(id) > 0) {
       throw errors.invalidState('该房间仍有未完成的预订或入住，不能更换房型')
     }
   }
   if (input.roomNumber !== undefined && input.roomNumber !== existing.room_number) {
-    if (roomNumberTaken(input.roomNumber, id)) {
+    if (roomNumberTaken(input.roomNumber, hotelId, id)) {
       throw errors.duplicateResource('房号已存在')
     }
   }
@@ -141,16 +164,17 @@ adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res
       .prepare(`UPDATE rooms SET ${assignments.join(', ')} WHERE id = ?`)
       .run(...params, id)
   }
-  res.json(toRoom(loadRoom(id)))
+  res.json(toRoom(loadRoom(id, hotelId)))
 })
 
 adminRoomsRouter.post('/rooms/:id/mark-clean', requirePermission('room:clean'), (req, res) => {
   const { id } = parseWith(idParamsSchema, req.params)
-  const existing = loadRoom(id)
+  const hotelId = resolveHotelId(res, req)
+  const existing = loadRoom(id, hotelId)
   if (existing.cleaning_status !== 'clean') {
     getDb()
       .prepare(`UPDATE rooms SET cleaning_status = 'clean', updated_at = ? WHERE id = ?`)
       .run(nowIso(), id)
   }
-  res.json(toRoom(loadRoom(id)))
+  res.json(toRoom(loadRoom(id, hotelId)))
 })

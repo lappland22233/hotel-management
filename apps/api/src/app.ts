@@ -30,7 +30,12 @@ export function createApp(): Express {
     next()
   })
 
-  app.use(express.json({ limit: '100kb' }))
+  /**
+   * 请求体上限 1mb。
+   * 房型导入（POST /admin/room-types/import）承载整份 CSV：单次最多 500 行，
+   * 描述上限 1000 字，正常文件约 0.5mb，留一倍余量；其余接口的请求体远小于此。
+   */
+  app.use(express.json({ limit: '1mb' }))
   app.use(cookieParser())
 
   const api = express.Router()

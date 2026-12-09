@@ -14,6 +14,8 @@ export interface SessionUser {
   username: string
   displayName: string
   role: StaffRole
+  /** 员工所属门店；前端据此显示门店名并作为默认数据范围。 */
+  hotelId: string
 }
 
 /** 登录取到的会话信息：CSRF 令牌与会话 ID 只回给 HTTP 层，不落库到业务对象。 */
@@ -37,6 +39,7 @@ interface LoginRow {
   role: StaffRole
   password_hash: string
   enabled: number
+  hotel_id: string
 }
 
 /**
@@ -54,49 +57,38 @@ function newToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
-export function toSessionUser(staff: StaffIdentity): SessionUser {
-  return {
-    id: staff.id,
-    username: staff.username,
-    displayName: staff.displayName,
-    role: staff.role,
-  }
+interface SessionStaffRow {
+  id: string
+  username: string
+  display_name: string
+  role: StaffRole
+  hotel_id: string
 }
 
 /**
- * 校验账号密码并创建会话。
- * 失败统一返回 INVALID_CREDENTIALS，不区分账号不存在、密码错误与账号停用。
+ * 为指定员工创建会话。
+ *
+ * 登录与邀请注册共用这一实现：会话 ID 与 CSRF 令牌都在服务端生成并落库，
+ * 调用方只负责把 sessionId 写进 Cookie、把 csrfToken 放进响应体。
  */
-export function authenticate(username: string, password: string): IssuedSession {
-  purgeExpiredSessions()
-
+export function createSession(staffId: string): IssuedSession {
   const row = getDb()
-    .prepare(
-      `SELECT id, username, display_name, role, password_hash, enabled
-         FROM staff
-        WHERE username = ?`,
-    )
-    .get(username) as LoginRow | undefined
-
+    .prepare('SELECT id, username, display_name, role, hotel_id FROM staff WHERE id = ?')
+    .get(staffId) as SessionStaffRow | undefined
   if (!row) {
-    verifyPassword(password, decoyHash())
-    throw errors.invalidCredentials()
-  }
-  if (!verifyPassword(password, row.password_hash) || row.enabled !== 1) {
-    throw errors.invalidCredentials()
+    throw errors.notFound('未找到该员工')
   }
 
   const sessionId = newToken()
   const csrfToken = newToken()
   const createdAt = new Date()
   const expiresAt = new Date(createdAt.getTime() + config.sessionTtlHours * 60 * 60 * 1000)
-  const timestamp = createdAt.toISOString()
 
   withTransaction((db) => {
     db.prepare(
       `INSERT INTO sessions (id, staff_id, csrf_token, expires_at, created_at)
        VALUES (?, ?, ?, ?, ?)`,
-    ).run(sessionId, row.id, csrfToken, expiresAt.toISOString(), timestamp)
+    ).run(sessionId, row.id, csrfToken, expiresAt.toISOString(), createdAt.toISOString())
   })
 
   return {
@@ -105,11 +97,57 @@ export function authenticate(username: string, password: string): IssuedSession 
       username: row.username,
       displayName: row.display_name,
       role: row.role,
+      hotelId: row.hotel_id,
     },
     csrfToken,
     sessionId,
     expiresAt: expiresAt.toISOString(),
   }
+}
+
+export function toSessionUser(staff: StaffIdentity): SessionUser {
+  return {
+    id: staff.id,
+    username: staff.username,
+    displayName: staff.displayName,
+    role: staff.role,
+    hotelId: staff.hotelId,
+  }
+}
+
+/**
+ * 校验账号密码并创建会话。
+ * 失败统一返回 INVALID_CREDENTIALS，不区分账号不存在、密码错误与账号停用。
+ *
+ * 账号只在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, username)），所以同一账号名
+ * 可能来自多家门店。这里按创建时间依次校验密码，取第一个「密码匹配且启用」的账号，
+ * 既保证结果稳定，也不会因为别家门店存在同名账号而让本人登录失败。
+ */
+export function authenticate(username: string, password: string): IssuedSession {
+  purgeExpiredSessions()
+
+  const rows = getDb()
+    .prepare(
+      `SELECT id, username, display_name, role, password_hash, enabled, hotel_id
+         FROM staff
+        WHERE username = ?
+        ORDER BY created_at ASC, id ASC`,
+    )
+    .all(username) as unknown as LoginRow[]
+
+  if (rows.length === 0) {
+    verifyPassword(password, decoyHash())
+    throw errors.invalidCredentials()
+  }
+
+  const row = rows.find(
+    (candidate) => candidate.enabled === 1 && verifyPassword(password, candidate.password_hash),
+  )
+  if (!row) {
+    throw errors.invalidCredentials()
+  }
+
+  return createSession(row.id)
 }
 
 /** 由已认证上下文组装 `GET /auth/session` 的响应。 */

@@ -31,22 +31,27 @@ interface RoomStayRow {
   maintenance: number
   cleaning_status: 'clean' | 'needs_cleaning'
   room_number: string
+  hotel_id: string
 }
 
-export function loadReservationRow(id: string): ReservationRow {
+/**
+ * 按 id 读取预订，并校验门店归属。
+ * 跨店访问与不存在同样返回 404，避免泄露其它门店的资源是否存在。
+ */
+export function loadReservationRow(id: string, hotelId: string): ReservationRow {
   const row = getDb().prepare('SELECT * FROM reservations WHERE id = ?').get(id) as
     | ReservationRow
     | undefined
-  if (!row) {
+  if (!row || row.hotel_id !== hotelId) {
     throw errors.notFound('未找到该预订')
   }
   return row
 }
 
-function assertRoomTypeCapacity(roomTypeId: string, guestCount: number): void {
+function assertRoomTypeCapacity(roomTypeId: string, hotelId: string, guestCount: number): void {
   const row = getDb()
-    .prepare('SELECT capacity, enabled FROM room_types WHERE id = ?')
-    .get(roomTypeId) as { capacity: number; enabled: number } | undefined
+    .prepare('SELECT capacity, enabled FROM room_types WHERE id = ? AND hotel_id = ?')
+    .get(roomTypeId, hotelId) as { capacity: number; enabled: number } | undefined
   if (!row) {
     throw errors.validation('房型不存在', { roomTypeId: '请选择有效的房型' })
   }
@@ -66,13 +71,13 @@ function assertDateRange(checkinDate: string, checkoutDate: string): void {
   }
 }
 
-export function createReservation(input: ReservationInputValue): Reservation {
+export function createReservation(input: ReservationInputValue, hotelId: string): Reservation {
   assertDateRange(input.checkinDate, input.checkoutDate)
 
   return withTransaction((db) => {
-    assertRoomTypeCapacity(input.roomTypeId, input.guestCount)
+    assertRoomTypeCapacity(input.roomTypeId, hotelId, input.guestCount)
     if (
-      !isRoomTypeAvailable(input.roomTypeId, input.checkinDate, input.checkoutDate)
+      !isRoomTypeAvailable(input.roomTypeId, hotelId, input.checkinDate, input.checkoutDate)
     ) {
       throw errors.inventoryConflict()
     }
@@ -80,12 +85,13 @@ export function createReservation(input: ReservationInputValue): Reservation {
     const timestamp = nowIso()
     db.prepare(
       `INSERT INTO reservations (
-         id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
+         id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
          contact_name, contact_phone, status, checked_in_at, checked_in_by,
          checked_out_at, checked_out_by, created_at, updated_at
-       ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'reserved', NULL, NULL, NULL, NULL, ?, ?)`,
+       ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'reserved', NULL, NULL, NULL, NULL, ?, ?)`,
     ).run(
       id,
+      hotelId,
       input.roomTypeId,
       input.checkinDate,
       input.checkoutDate,
@@ -95,12 +101,16 @@ export function createReservation(input: ReservationInputValue): Reservation {
       timestamp,
       timestamp,
     )
-    return toReservation(loadReservationRow(id))
+    return toReservation(loadReservationRow(id, hotelId))
   })
 }
 
-export function updateReservation(id: string, patch: ReservationPatch): Reservation {
-  const existing = loadReservationRow(id)
+export function updateReservation(
+  id: string,
+  patch: ReservationPatch,
+  hotelId: string,
+): Reservation {
+  const existing = loadReservationRow(id, hotelId)
   if (existing.status !== 'reserved') {
     throw errors.invalidState('只有待入住的预订可以修改')
   }
@@ -116,9 +126,15 @@ export function updateReservation(id: string, patch: ReservationPatch): Reservat
   assertDateRange(merged.checkinDate, merged.checkoutDate)
 
   return withTransaction((db) => {
-    assertRoomTypeCapacity(merged.roomTypeId, merged.guestCount)
+    assertRoomTypeCapacity(merged.roomTypeId, hotelId, merged.guestCount)
     if (
-      !isRoomTypeAvailable(merged.roomTypeId, merged.checkinDate, merged.checkoutDate, id)
+      !isRoomTypeAvailable(
+        merged.roomTypeId,
+        hotelId,
+        merged.checkinDate,
+        merged.checkoutDate,
+        id,
+      )
     ) {
       throw errors.inventoryConflict()
     }
@@ -137,42 +153,50 @@ export function updateReservation(id: string, patch: ReservationPatch): Reservat
       nowIso(),
       id,
     )
-    return toReservation(loadReservationRow(id))
+    return toReservation(loadReservationRow(id, hotelId))
   })
 }
 
-export function cancelReservation(id: string): Reservation {
-  const existing = loadReservationRow(id)
+export function cancelReservation(id: string, hotelId: string): Reservation {
+  const existing = loadReservationRow(id, hotelId)
   if (existing.status !== 'reserved') {
     throw errors.invalidState('只有待入住的预订可以取消')
   }
   getDb()
     .prepare(`UPDATE reservations SET status = 'cancelled', updated_at = ? WHERE id = ?`)
     .run(nowIso(), id)
-  return toReservation(loadReservationRow(id))
+  return toReservation(loadReservationRow(id, hotelId))
 }
 
-function loadRoomStay(roomId: string): RoomStayRow {
+/**
+ * 读取入住要用的房间。
+ * 房间不存在、或存在但不属于本次请求的门店时都按 404 处理：
+ * 跨店房间不能用于本店预订，也不应暴露它属于谁。
+ */
+function loadRoomStay(roomId: string, hotelId: string): RoomStayRow {
   const row = getDb()
     .prepare(
-      `SELECT id, room_type_id, enabled, maintenance, cleaning_status, room_number
+      `SELECT id, room_type_id, enabled, maintenance, cleaning_status, room_number, hotel_id
          FROM rooms WHERE id = ?`,
     )
     .get(roomId) as RoomStayRow | undefined
   if (!row) {
     throw errors.validation('房间不存在', { roomId: '请选择有效的房间' })
   }
+  if (row.hotel_id !== hotelId) {
+    throw errors.notFound('未找到该房间')
+  }
   return row
 }
 
-export function checkIn(id: string, roomId: string, staffId: string): Reservation {
-  const existing = loadReservationRow(id)
+export function checkIn(id: string, roomId: string, staffId: string, hotelId: string): Reservation {
+  const existing = loadReservationRow(id, hotelId)
   if (existing.status !== 'reserved') {
     throw errors.invalidState('只有待入住的预订可以办理入住')
   }
 
   return withTransaction((db) => {
-    const room = loadRoomStay(roomId)
+    const room = loadRoomStay(roomId, hotelId)
     if (room.room_type_id !== existing.room_type_id) {
       throw errors.validation('房间与预订房型不一致', { roomId: '请选择该房型的房间' })
     }
@@ -182,7 +206,7 @@ export function checkIn(id: string, roomId: string, staffId: string): Reservatio
     if (room.cleaning_status !== 'clean') {
       throw errors.roomUnavailable('该房间尚未清洁，请先确认清洁')
     }
-    if (!isRoomFree(roomId, existing.checkin_date, existing.checkout_date, id)) {
+    if (!isRoomFree(roomId, hotelId, existing.checkin_date, existing.checkout_date, id)) {
       throw errors.roomUnavailable('该房间在入住区间已有其他占用')
     }
 
@@ -193,12 +217,12 @@ export function checkIn(id: string, roomId: string, staffId: string): Reservatio
               updated_at = ?
         WHERE id = ?`,
     ).run(roomId, timestamp, staffId, timestamp, id)
-    return toReservation(loadReservationRow(id))
+    return toReservation(loadReservationRow(id, hotelId))
   })
 }
 
-export function checkOut(id: string, staffId: string): Reservation {
-  const existing = loadReservationRow(id)
+export function checkOut(id: string, staffId: string, hotelId: string): Reservation {
+  const existing = loadReservationRow(id, hotelId)
   if (existing.status !== 'checked_in') {
     throw errors.invalidState('只有已入住的预订可以办理退房')
   }
@@ -215,7 +239,7 @@ export function checkOut(id: string, staffId: string): Reservation {
         `UPDATE rooms SET cleaning_status = 'needs_cleaning', updated_at = ? WHERE id = ?`,
       ).run(timestamp, existing.room_id)
     }
-    return toReservation(loadReservationRow(id))
+    return toReservation(loadReservationRow(id, hotelId))
   })
 }
 
@@ -223,9 +247,10 @@ export function listReservations(
   filters: ReservationFilters,
   page: number,
   pageSize: number,
+  hotelId: string,
 ): { items: ReservationSummary[]; total: number; page: number; pageSize: number } {
-  const conditions: string[] = []
-  const params: Array<string | number> = []
+  const conditions: string[] = ['hotel_id = ?']
+  const params: Array<string | number> = [hotelId]
 
   if (filters.status !== undefined) {
     conditions.push('status = ?')
@@ -239,7 +264,7 @@ export function listReservations(
     conditions.push('checkin_date <= ?')
     params.push(filters.checkinDateTo)
   }
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+  const where = `WHERE ${conditions.join(' AND ')}`
 
   const db = getDb()
   const total = (

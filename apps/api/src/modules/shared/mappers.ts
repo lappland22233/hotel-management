@@ -19,6 +19,7 @@ export interface RoomTypeRow {
   nightly_rate_cents: number
   currency: string
   enabled: number
+  hotel_id: string
 }
 
 export interface RoomRow {
@@ -29,6 +30,7 @@ export interface RoomRow {
   enabled: number
   maintenance: number
   cleaning_status: CleaningStatus
+  hotel_id: string
 }
 
 export interface ReservationRow {
@@ -47,6 +49,7 @@ export interface ReservationRow {
   checked_out_by: string | null
   created_at: string
   updated_at: string
+  hotel_id: string
 }
 
 export interface StaffRow {
@@ -55,6 +58,7 @@ export interface StaffRow {
   display_name: string
   role: StaffRole
   enabled: number
+  hotel_id: string
 }
 
 export interface PublicRoomType {
@@ -111,6 +115,8 @@ export interface Staff {
   displayName: string
   role: StaffRole
   enabled: boolean
+  /** 员工所属门店；普通员工的全部数据访问都限定为该门店。 */
+  hotelId: string
 }
 
 export interface RoomStatusItem {
@@ -134,6 +140,7 @@ export interface AuditLogRow {
   status_code: number
   detail: string | null
   created_at: string
+  hotel_id: string
 }
 
 export interface AuditLog {
@@ -148,6 +155,60 @@ export interface AuditLog {
   path: string
   statusCode: number
   detail: Record<string, unknown> | null
+  createdAt: string
+  hotelId: string
+}
+
+/** 门店参数，与 API.md 的 `Hotel` 一致。 */
+export interface HotelRow {
+  id: string
+  name: string
+  address: string
+  time_zone: string
+  currency: string
+  enabled: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Hotel {
+  id: string
+  name: string
+  address: string
+  timeZone: string
+  currency: string
+  enabled: boolean
+}
+
+/** 汇率：`ratePerCny` 为 1 CNY 可兑换的目标币数量。 */
+export interface ExchangeRate {
+  currency: string
+  ratePerCny: number
+  updatedAt: string
+}
+
+export interface ExchangeRateRow {
+  currency: string
+  rate_micro: number
+  updated_at: string
+}
+
+/** 一次性员工邀请码。 */
+export interface InviteRow {
+  code: string
+  role: StaffRole
+  hotel_id: string
+  created_by: string | null
+  expires_at: string
+  used_at: string | null
+  created_at: string
+}
+
+export interface Invite {
+  code: string
+  role: StaffRole
+  hotelId: string
+  expiresAt: string
   createdAt: string
 }
 
@@ -239,6 +300,7 @@ export function toStaff(row: StaffRow): Staff {
     displayName: row.display_name,
     role: row.role,
     enabled: row.enabled === 1,
+    hotelId: row.hotel_id,
   }
 }
 
@@ -254,13 +316,44 @@ export function toAuditLog(row: AuditLogRow): AuditLog {
     method: row.method,
     path: row.path,
     statusCode: row.status_code,
-    detail: parseDetail(row.detail),
+    detail: parseAuditDetail(row.detail),
+    createdAt: row.created_at,
+    hotelId: row.hotel_id,
+  }
+}
+
+export function toHotel(row: HotelRow): Hotel {
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    timeZone: row.time_zone,
+    currency: row.currency,
+    enabled: row.enabled === 1,
+  }
+}
+
+/** 百万分之一精度还原为小数，最多 6 位小数。 */
+export function toExchangeRate(row: ExchangeRateRow): ExchangeRate {
+  return {
+    currency: row.currency,
+    ratePerCny: row.rate_micro / 1_000_000,
+    updatedAt: row.updated_at,
+  }
+}
+
+export function toInvite(row: InviteRow): Invite {
+  return {
+    code: row.code,
+    role: row.role,
+    hotelId: row.hotel_id,
+    expiresAt: row.expires_at,
     createdAt: row.created_at,
   }
 }
 
 /** 审计明细以 JSON 文本存储，读取时还原为对象；脏数据按 null 处理。 */
-function parseDetail(value: string | null): Record<string, unknown> | null {
+export function parseAuditDetail(value: string | null): Record<string, unknown> | null {
   if (value === null || value.trim() === '') {
     return null
   }

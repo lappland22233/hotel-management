@@ -45,6 +45,15 @@ export interface Pagination {
   offset: number
 }
 
+/**
+ * 门店范围参数。
+ * 只有 ops_admin 用它切换门店，其他角色传入会被忽略并按本店处理（见 http/scope.ts）。
+ * 写接口也接受同名请求体字段，因此请求体与查询串共用这一个片段。
+ */
+export const hotelScopeShape = {
+  hotelId: z.string().trim().min(1, '门店标识不能为空').max(200, '内容过长').optional(),
+}
+
 export function toPagination(input: z.infer<typeof paginationSchema>): Pagination {
   const page = input.page ?? 1
   const pageSize = input.pageSize ?? 20

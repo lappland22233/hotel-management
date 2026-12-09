@@ -2,10 +2,16 @@ import { Router } from 'express'
 import { z } from 'zod'
 
 import { requirePermission } from '../../http/auth.ts'
+import { resolveHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb } from '../../db/index.ts'
 import type { RoomStatus, RoomStatusItem } from '../shared/mappers.ts'
-import { localDateSchema, paginationSchema, toPagination } from '../shared/schemas.ts'
+import {
+  hotelScopeShape,
+  localDateSchema,
+  paginationSchema,
+  toPagination,
+} from '../shared/schemas.ts'
 
 const roomStatusValues = [
   'available',
@@ -20,6 +26,7 @@ const querySchema = z.strictObject({
   roomTypeId: z.string().trim().min(1).optional(),
   floor: z.string().trim().min(1).optional(),
   status: z.enum(roomStatusValues).optional(),
+  ...hotelScopeShape,
   ...paginationSchema.shape,
 })
 
@@ -34,7 +41,8 @@ interface RoomStatusRow {
 /**
  * 房态看板。
  * 状态优先级严格为：维修中 > 入住中 > 已预订 > 待清洁 > 可用。
- * 只返回启用房间；占用按所查日期与房晚区间计算。
+ * 只返回本次门店范围内的启用房间；占用按所查日期与房晚区间计算，
+ * 预订子查询额外限制 v.hotel_id = r.hotel_id，避免把其它门店的预订算到本店房间上。
  */
 export const adminRoomStatusRouter: Router = Router()
 
@@ -42,9 +50,11 @@ adminRoomStatusRouter.get('/room-status', requirePermission('room:view'), (req, 
   const query = parseWith(querySchema, req.query, '查询条件有误，请检查后重试')
   const { page, pageSize, offset } = toPagination(query)
   const date = query.date
+  const hotelId = resolveHotelId(res, req)
 
   const innerParams: Array<string | number> = [date, date, date, date]
-  let innerWhere = 'WHERE r.enabled = 1'
+  let innerWhere = 'WHERE r.enabled = 1 AND r.hotel_id = ?'
+  innerParams.push(hotelId)
   if (query.roomTypeId !== undefined) {
     innerWhere += ' AND r.room_type_id = ?'
     innerParams.push(query.roomTypeId)
@@ -60,12 +70,12 @@ adminRoomStatusRouter.get('/room-status', requirePermission('room:view'), (req, 
         WHEN r.maintenance = 1 THEN 'maintenance'
         WHEN EXISTS (
           SELECT 1 FROM reservations v
-           WHERE v.room_id = r.id AND v.status = 'checked_in'
+           WHERE v.room_id = r.id AND v.hotel_id = r.hotel_id AND v.status = 'checked_in'
              AND v.checkin_date <= ? AND v.checkout_date > ?
         ) THEN 'occupied'
         WHEN EXISTS (
           SELECT 1 FROM reservations v
-           WHERE v.room_id = r.id AND v.status = 'reserved'
+           WHERE v.room_id = r.id AND v.hotel_id = r.hotel_id AND v.status = 'reserved'
              AND v.checkin_date <= ? AND v.checkout_date > ?
         ) THEN 'reserved'
         WHEN r.cleaning_status = 'needs_cleaning' THEN 'needs_cleaning'

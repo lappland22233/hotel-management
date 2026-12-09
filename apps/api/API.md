@@ -126,6 +126,8 @@ interface Session {
     username: string
     displayName: string
     role: StaffRole
+    /** 员工所属门店；非 ops_admin 的全部数据范围都限定为该门店 */
+    hotelId: string
   }
   csrfToken: string
 }
@@ -244,6 +246,8 @@ type StaffInput = Omit<Staff, 'id'> & { password: string }
 ```ts
 interface AuditLog {
   id: string
+  /** 该条记录归属的门店；经理只能查本店，ops_admin 可用 hotelId 切换 */
+  hotelId: string
   actorId: string
   actorUsername: string
   actorRole: StaffRole
@@ -261,6 +265,135 @@ interface AuditLog {
 - 只记录管理后台的**成功写操作**（非 `GET`/`HEAD` 且状态码小于 400），用于交叉审计与故障追溯；登录、退出与凭据操作不记入。
 - `detail` 是请求体快照，写入前递归剔除键名包含 `password` 的字段，可对经理展示。幂等回放的请求不重复记录。
 - `dateFrom`、`dateTo` 比较 `createdAt` 的日期部分，均含边界，起始日晚于截止日返回 400。`resourceType` 取路径中 `/admin/` 后的第一段（如 `reservations`）。
+- `GET /admin/audit-logs/export`：参数同上，另加 `format=csv`，返回 `text/csv; charset=utf-8`（含 BOM），权限 `audit:view`。
+
+## 多酒店、报表与数据导入导出
+
+首版升级为「单库多酒店」：一家酒店一个 `hotelId`，数据按酒店隔离；运维管理员（`ops_admin`）可跨店，其余角色只能访问所属酒店。
+
+### 数据范围与酒店参数
+
+- `room_types`、`rooms`、`reservations`、`staff` 均带 `hotelId`。普通员工的所有查询与写入自动限定为所属酒店，跨店资源一律返回 404（不泄露存在性）。
+- 管理接口统一接受可选查询参数 `hotelId`：`ops_admin` 用它切换门店；其他角色传入会被忽略并按本店处理。
+- 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
+
+```ts
+interface Hotel {
+  id: string
+  name: string
+  address: string
+  timeZone: string
+  /** 门店本币，ISO 4217 */
+  currency: string
+  enabled: boolean
+}
+```
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /admin/hotels` | `hotel:view`（全部员工） | 返回 `{ items: Hotel[] }`；普通员工只含所属酒店；`ops_admin` 含全部，用于切换 |
+| `POST /admin/hotels` | `hotel:manage`（运维） | `HotelInput`，`id` 由服务端生成 |
+| `PATCH /admin/hotels/:id` | `hotel:manage`（运维） | `Partial<HotelInput>`，停用最后一家门店返回 409 |
+
+### 汇率与本币换算
+
+入库金额始终使用门店本币的整数分，汇率只用于展示与报表折算，不改变已记录的金额。
+
+```ts
+interface ExchangeRate {
+  /** 目标币种，ISO 4217 三字母大写 */
+  currency: string
+  /** 1 CNY 可兑换的该币种数量，最多 6 位小数 */
+  ratePerCny: number
+  updatedAt: string
+}
+```
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /admin/exchange-rates` | `report:view` | `{ baseCurrency: 'CNY', rates: ExchangeRate[] }` |
+| `PUT /admin/exchange-rates/:currency` | `hotel:manage`（运维） | `{ ratePerCny: number }`，正数；返回 200 `ExchangeRate` |
+
+- 前端换算统一走 `MoneyText` 组件，按所选币种显示并标注「按设置汇率估算」；本币不标注。
+- 汇率缺失时不得静默按 1:1 换算，应提示「未设置汇率，暂按本币显示」。
+
+### 营收报表与导出
+
+```ts
+interface RevenueReport {
+  hotelId: string
+  /** 门店本币 */
+  currency: string
+  from: string
+  to: string
+  /** 报表区间内的总房晚数 */
+  nights: number
+  /** 区间内有效的预订条数 */
+  reservations: number
+  totalCents: number
+  byDate: Array<{ date: string; nights: number; amountCents: number }>
+  byRoomType: Array<{ roomTypeId: string; roomTypeName: string; nights: number; amountCents: number }>
+  /** 指定 displayCurrency 且存在汇率时返回 */
+  converted?: { currency: string; ratePerCny: number; totalCents: number }
+}
+```
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /admin/reports/revenue` | `report:view` | 必填 `from`、`to`（含边界，最长 366 天）；可选 `displayCurrency` |
+| `GET /admin/reports/revenue/export` | `report:view` | 同上参数 + `format=csv`，返回 `text/csv; charset=utf-8`（含 BOM） |
+
+- 收入口径：`reserved`、`checked_in`、`checked_out` 的预订按房晚计入；`cancelled` 不计。每个房晚的金额取该房型当前的 `nightlyRateCents`，区间按入住日裁剪到 `[from, to)`。
+- `totalCents = byDate` 之和 = `byRoomType` 之和；`nights` 为房晚数，不是间夜单价。
+- 起始日晚于截止日、区间超过 366 天返回 400。
+
+### 房型数据导入导出
+
+- `GET /admin/room-types/export?format=csv`（`roomType:view`）：列固定为 `id,name,bedType,capacity,currency,nightlyRateCents,enabled,description,amenities,imageUrls`；`amenities`、`imageUrls` 用 `|` 分隔；`id` 为空表示新建。
+- `POST /admin/room-types/import`（`roomType:manage`）：`{ format: 'csv', content: string, dryRun?: boolean }`。按 `id` 或 `name` 匹配已有房型：匹配则更新，未匹配则新建。`dryRun` 只校验不写入。
+
+```ts
+interface ImportResult {
+  created: number
+  updated: number
+  skipped: number
+  errors: Array<{ line: number; message: string }>
+}
+```
+
+- 单次最多 500 行；任一行字段非法只跳过该行并记入 `errors`，其余行照常处理；`dryRun` 返回的结果与正式导入一致但不落库。
+- 导入使用 `roomType:manage` 权限，导入的成功与失败都不改变审计要求的「成功写操作」记录口径：正式导入成功记为一条写操作。
+- 表头必须与导出列一致（顺序可不同，按列名映射）：缺列、未知列、重复列与空内容都返回 400 `VALIDATION_ERROR`，错误挂在 `fieldErrors.content`；超出 500 行同样返回 400。`errors[].line` 以表头为第 1 行编号，首个数据行为 2。全空白行忽略，不计入行数上限。
+- 行级校验：`name`、`bedType` 非空；`capacity` 为 1~20 的整数；`currency` 三位大写字母；`nightlyRateCents` 非负整数分；`enabled` 只接受 `true`/`false`/`1`/`0`。导入提供的 `id` 在本店不存在时忽略该 `id`，按 `name` 匹配或新建（`id` 由服务端生成）。
+
+### 注册、邀请与找回密码
+
+- `POST /admin/staff/invites`（`staff:manage`）：`{ role: StaffRole, hotelId?: string }`，生成一次性邀请码，24 小时有效，返回 201 `Invite`。经理不能签发 `ops_admin` 邀请；`hotelId` 缺省为签发人本店，经理传入其它门店返回 404（按「本店内无此门店」处理，不泄露存在性）。
+- `GET /admin/staff/invites`（`staff:manage`）：返回未使用且未过期的邀请数组（`Invite[]`，不分页），便于复制与撤销。经理只看到本店且不含 `ops_admin`。
+- `POST /auth/register`（公开）：`{ inviteCode, username, password, displayName }` → 201 `Session`，账号角色与门店取自邀请码，邀请码随即失效。密码只要求非空。账号在邀请码所属门店内唯一，冲突返回 409 `DUPLICATE_RESOURCE`；邀请码无效、已用或过期返回 400 `VALIDATION_ERROR`（`fieldErrors.inviteCode`）。
+- `POST /auth/password-reset/request`（公开）：`{ username }` → 202 无正文，避免枚举账号。开发环境额外返回 `{ devToken }` 便于本地调试，生产不返回；不通过邮件发送。同一 `IP|username` 5 次 / 5 分钟，超出返回 429 与 `Retry-After`。
+- `POST /auth/password-reset/confirm`（公开）：`{ username, token, password }` → 204，令牌一次性、15 分钟有效；改密后该员工所有会话失效。任何失败统一 400 `VALIDATION_ERROR`，不区分原因。
+- 这三个公开写接口都校验请求来源（`assertSameOrigin`），`/auth/register` 与找回密码此时没有会话，因此不要求 CSRF 令牌。
+
+```ts
+interface Invite {
+  code: string
+  role: StaffRole
+  hotelId: string
+  expiresAt: string
+  createdAt: string
+}
+```
+
+### 新增权限码
+
+| 权限码 | 保洁 | 客房服务员 | 前台 | 经理 | 运维 |
+| --- | --- | --- | --- | --- | --- |
+| `hotel:view` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `hotel:manage` | ✗ | ✗ | ✗ | ✗ | ✓ |
+| `report:view` | ✗ | ✗ | ✗ | ✓ | ✓ |
+
+导出（报表与审计 CSV）复用对应 `view` 权限，不单独设码；导入复用 `roomType:manage`。
 
 ## 联调验收
 
