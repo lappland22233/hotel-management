@@ -1,21 +1,38 @@
 <script setup lang="ts">
 /**
  * 管理后台布局。
- * 结构：侧栏（按角色权限过滤菜单）+ 顶栏（当前员工与角色、退出登录）+ 内容区。
+ * 结构：侧栏（按角色权限过滤菜单）+ 顶栏（门店与币种选择器、当前员工与角色、退出登录）+ 内容区。
  * 窄屏侧栏折叠为抽屉，宽表格在内容区横向滚动。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { ElButton, ElDrawer, ElMessage } from 'element-plus'
+import { ElButton, ElDrawer, ElMessage, ElOption, ElSelect } from 'element-plus'
 
 import { ROLE_LABELS } from '@/features/auth/permissions'
 import { hasPermission } from '@/features/auth/permissions'
 import { currentUser, logout, useSession } from '@/features/auth/session'
 import { filterNavByPermissions } from '../nav'
+import {
+  currentHotel,
+  currentHotelId,
+  loadHotels,
+  resetHotelStore,
+  setCurrentHotel,
+  useHotelStore,
+} from '../hotel-store'
+import {
+  loadExchangeRates,
+  resetCurrencyStore,
+  selectableCurrencies,
+  setDisplayCurrency,
+  useCurrencyStore,
+} from '../currency-store'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const hotelStore = useHotelStore()
+const currencyStore = useCurrencyStore()
 
 const drawerOpen = ref(false)
 const loggingOut = ref(false)
@@ -34,6 +51,50 @@ const navItems = computed(() => {
 
 const currentTitle = computed(() => route.meta.title ?? '管理后台')
 
+/** 只有拥有 `hotel:manage` 的运维管理员才能切换门店，其余角色看到只读门店名 */
+const canSwitchHotel = computed(() => {
+  const role = user.value?.role
+  return role ? hasPermission(role, 'hotel:manage') : false
+})
+
+/** 门店名属于 `hotel:view` 的范围，没有该权限时不展示 */
+const canViewHotel = computed(() => {
+  const role = user.value?.role
+  return role ? hasPermission(role, 'hotel:view') : false
+})
+
+const hotelName = computed(() => currentHotel()?.name ?? currentHotelId() ?? '当前门店')
+
+/** 汇率接口需要 `report:view`，因此只有经理与运维能看到币种选择器 */
+const canDisplayCurrency = computed(() => {
+  const role = user.value?.role
+  return role ? hasPermission(role, 'report:view') : false
+})
+
+const currencyOptions = computed(() => selectableCurrencies())
+const selectedCurrency = computed(() => currencyStore.displayCurrency ?? currencyStore.baseCurrency)
+
+/** 切换门店：只改门店上下文，会话与 CSRF 令牌保持不变；各页面监听 `currentHotelId` 自行刷新 */
+function handleHotelChange(value: string): void {
+  if (!setCurrentHotel(value)) {
+    return
+  }
+  const hotel = currentHotel()
+  ElMessage.success(`已切换到${hotel ? `「${hotel.name}」` : '所选门店'}`)
+}
+
+/** 选择基准币种表示「按本币原样展示」，不做换算 */
+function handleCurrencyChange(value: string): void {
+  setDisplayCurrency(value === currencyStore.baseCurrency ? null : value)
+}
+
+onMounted(() => {
+  void loadHotels()
+  if (canDisplayCurrency.value) {
+    void loadExchangeRates()
+  }
+})
+
 /** `/admin` 需要精确匹配，其余按前缀匹配高亮 */
 function isActive(path: string): boolean {
   if (path === '/admin') {
@@ -49,6 +110,9 @@ async function handleLogout(): Promise<void> {
   loggingOut.value = true
   try {
     await logout()
+    // 门店与币种是随会话存在的上下文，退出后一并清空，避免换账号后沿用上一人的选择
+    resetHotelStore()
+    resetCurrencyStore()
     ElMessage.success('已退出登录')
     await router.replace({ path: '/login' })
   } finally {
@@ -116,6 +180,40 @@ function closeDrawer(): void {
           <h1 class="admin-layout__title">{{ currentTitle }}</h1>
         </div>
         <div class="admin-layout__topbar-right">
+          <!-- 门店上下文：运维可切换，普通员工只读本店 -->
+          <ElSelect
+            v-if="canSwitchHotel && hotelStore.hotels.length > 0"
+            class="admin-layout__hotel"
+            :model-value="currentHotelId() ?? ''"
+            placeholder="选择门店"
+            aria-label="切换门店"
+            @change="handleHotelChange"
+          >
+            <ElOption
+              v-for="hotel in hotelStore.hotels"
+              :key="hotel.id"
+              :label="hotel.enabled ? hotel.name : `${hotel.name}（已停用）`"
+              :value="hotel.id"
+            />
+          </ElSelect>
+          <span v-else-if="canViewHotel" class="admin-layout__hotel-name">{{ hotelName }}</span>
+
+          <!-- 币种：选择后所有 MoneyText 按设置汇率折算并标注「估算」 -->
+          <ElSelect
+            v-if="canDisplayCurrency"
+            class="admin-layout__currency"
+            :model-value="selectedCurrency"
+            aria-label="展示币种"
+            @change="handleCurrencyChange"
+          >
+            <ElOption
+              v-for="currency in currencyOptions"
+              :key="currency"
+              :label="currency === currencyStore.baseCurrency ? `${currency}（本币）` : currency"
+              :value="currency"
+            />
+          </ElSelect>
+
           <span v-if="user" class="admin-layout__user">
             {{ user.displayName }}· {{ roleLabel }}
           </span>
@@ -202,6 +300,7 @@ function closeDrawer(): void {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  flex-wrap: wrap;
   padding: var(--space-3) var(--space-4);
   background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
@@ -232,6 +331,20 @@ function closeDrawer(): void {
 .admin-layout__user {
   color: var(--color-text-muted);
   font-size: var(--font-size-body-sm);
+}
+
+.admin-layout__hotel {
+  width: 160px;
+}
+
+.admin-layout__currency {
+  width: 132px;
+}
+
+.admin-layout__hotel-name {
+  color: var(--color-text);
+  font-size: var(--font-size-body-sm);
+  white-space: nowrap;
 }
 
 .admin-layout__content {

@@ -7,6 +7,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElButton, ElMessage } from 'element-plus'
 
+import ForbiddenIllustration from '@/shared/illustrations/ForbiddenIllustration.vue'
 import { ROLE_LABELS } from '../permissions'
 import { currentUser, logout, useSession } from '../session'
 
@@ -37,6 +38,7 @@ async function handleLogout(): Promise<void> {
 <template>
   <main class="forbidden-page">
     <section class="surface-card forbidden-card" aria-labelledby="forbidden-title">
+      <ForbiddenIllustration class="forbidden-card__illustration" aria-hidden="true" />
       <p class="forbidden-card__code">403</p>
       <h1 id="forbidden-title">没有访问权限</h1>
       <p class="forbidden-card__text">
@@ -80,6 +82,10 @@ async function handleLogout(): Promise<void> {
   color: var(--color-status-maintenance);
   font-size: var(--font-size-title);
   font-weight: 600;
+}
+
+.forbidden-card__illustration {
+  max-width: 120px;
 }
 
 .forbidden-card__text {

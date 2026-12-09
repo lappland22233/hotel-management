@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 房型管理 `/admin/room-types`。
- * 全部员工可查看；经理与运维可见新建与编辑。
+ * 全部员工可查看与导出；经理与运维可见新建、编辑与导入。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import {
@@ -17,11 +17,15 @@ import {
 import { hasPermission } from '@/features/auth/permissions'
 import { currentUser } from '@/features/auth/session'
 import AsyncSection from '@/shared/AsyncSection.vue'
+import MoneyText from '@/shared/MoneyText.vue'
+import { downloadCsv } from '@/shared/csv'
 import { describeSubmitFailure } from '@/shared/form-errors'
-import { formatCurrency } from '@/shared/money'
-import { fetchRoomTypes } from '../api/admin-api'
+import { hotelToday } from '@/shared/hotel-date'
+import { exportRoomTypesCsv, fetchRoomTypes } from '../api/admin-api'
 import type { AdminRoomType } from '../api/types'
+import { watchCurrentHotel } from '../hotel-store'
 import RoomTypeFormDialog from '../components/RoomTypeFormDialog.vue'
+import RoomTypeImportDialog from '../components/RoomTypeImportDialog.vue'
 
 const items = ref<AdminRoomType[]>([])
 const total = ref(0)
@@ -32,6 +36,9 @@ const loadError = ref<string | null>(null)
 
 const dialogVisible = ref(false)
 const editing = ref<AdminRoomType | null>(null)
+
+const exporting = ref(false)
+const importVisible = ref(false)
 
 const canManage = computed(() => {
   const role = currentUser()?.role
@@ -52,6 +59,32 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+/**
+ * 导出 CSV：走 admin-api 拿文本，再由 `downloadCsv` 触发 `Blob` 下载。
+ * 文件名固定为 `房型-{今天}.csv`（酒店时区）。
+ */
+async function handleExport(): Promise<void> {
+  if (exporting.value) {
+    return
+  }
+  exporting.value = true
+  try {
+    const csv = await exportRoomTypesCsv()
+    downloadCsv(`房型-${hotelToday()}.csv`, csv)
+    ElMessage.success('已导出房型 CSV')
+  } catch (error) {
+    ElMessage.error(describeSubmitFailure(error).message || '导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
+/** 导入成功后关闭弹窗并刷新列表（成功提示由弹窗负责，避免同一条消息出现两次） */
+async function handleImported(): Promise<void> {
+  importVisible.value = false
+  await load()
 }
 
 function openCreate(): void {
@@ -77,6 +110,12 @@ watch(pageSize, () => {
   void load()
 })
 
+/** 顶栏切换门店后回到第一页并重载本店房型 */
+watchCurrentHotel(() => {
+  page.value = 1
+  void load()
+})
+
 onMounted(() => void load())
 
 const isEmpty = computed(() => !loading.value && !loadError.value && items.value.length === 0)
@@ -89,7 +128,16 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
         <h2 class="room-types__title">房型</h2>
         <p class="room-types__hint">维护房型名称、床型、入住人数与每晚参考价。</p>
       </div>
-      <ElButton v-if="canManage" type="primary" @click="openCreate">新建房型</ElButton>
+      <div class="room-types__toolbar">
+        <!-- 导出只需 roomType:view：进入本页即有该权限 -->
+        <ElButton :loading="exporting" :disabled="exporting" @click="handleExport">
+          导出 CSV
+        </ElButton>
+        <template v-if="canManage">
+          <ElButton :disabled="exporting" @click="importVisible = true">导入 CSV</ElButton>
+          <ElButton type="primary" @click="openCreate">新建房型</ElButton>
+        </template>
+      </div>
     </header>
 
     <div class="surface-card room-types__body">
@@ -98,6 +146,7 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
         :error="loadError"
         :empty="isEmpty"
         empty-text="还没有房型，先新建一个房型"
+        empty-illustration
         :on-retry="load"
       >
         <div class="room-types__table-wrap">
@@ -105,9 +154,12 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
             <ElTableColumn prop="name" label="名称" min-width="140" />
             <ElTableColumn prop="bedType" label="床型" min-width="120" />
             <ElTableColumn prop="capacity" label="人数上限" min-width="100" />
-            <ElTableColumn label="每晚参考价" min-width="140">
+            <ElTableColumn label="每晚参考价" min-width="180">
               <template #default="{ row }">
-                {{ formatCurrency(row.nightlyRateCents as number, row.currency as string) }}
+                <MoneyText
+                  :amount-cents="row.nightlyRateCents as number"
+                  :currency="row.currency as string"
+                />
               </template>
             </ElTableColumn>
             <ElTableColumn prop="currency" label="币种" min-width="80" />
@@ -156,6 +208,12 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
       @close="dialogVisible = false"
       @saved="handleSaved"
     />
+
+    <RoomTypeImportDialog
+      :visible="importVisible"
+      @close="importVisible = false"
+      @imported="handleImported"
+    />
   </section>
 </template>
 
@@ -176,6 +234,12 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 .room-types__title {
   font-size: var(--font-size-title);
+}
+
+.room-types__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .room-types__hint {

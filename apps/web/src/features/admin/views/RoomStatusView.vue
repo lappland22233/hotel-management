@@ -3,6 +3,8 @@
  * 房态看板 `/admin`。
  * 日期默认酒店时区的今天；支持房型、楼层、状态筛选与刷新。
  * 列：房号、房型、楼层、房态；拥有 `room:clean` 的角色可确认清洁。
+ * 表格上方是「房态分布」卡片（环形图 + 五态图例），按**当前页**数据统计，
+ * 点击图例即把状态筛选设为该状态并重新查询。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import {
@@ -26,6 +28,8 @@ import { hotelToday } from '@/shared/hotel-date'
 import { fetchRoomStatus, fetchRoomTypes, fetchRooms, markRoomClean } from '../api/admin-api'
 import { ROOM_STATUS_LABELS } from '../api/types'
 import type { AdminRoomType, RoomStatus, RoomStatusItem } from '../api/types'
+import { watchCurrentHotel } from '../hotel-store'
+import RoomStatusDonut from '../components/RoomStatusDonut.vue'
 import StatusTag from '../components/StatusTag.vue'
 
 const today = hotelToday()
@@ -110,6 +114,30 @@ function applyFilters(): void {
   void load()
 }
 
+/**
+ * 当前页各房态的房间数。
+ * 契约没有全量汇总字段，因此按当前页统计，并在卡片标题注明「本页」，不冒充全店总数。
+ */
+const statusCounts = computed<Record<RoomStatus, number>>(() => {
+  const counts: Record<RoomStatus, number> = {
+    available: 0,
+    reserved: 0,
+    occupied: 0,
+    needs_cleaning: 0,
+    maintenance: 0,
+  }
+  for (const item of items.value) {
+    counts[item.status] += 1
+  }
+  return counts
+})
+
+/** 点击图例：设为该状态筛选；再次点击同一状态则取消 */
+function toggleStatus(next: RoomStatus): void {
+  status.value = status.value === next ? '' : next
+  applyFilters()
+}
+
 async function confirmClean(row: RoomStatusItem): Promise<void> {
   if (cleaningId.value) {
     return
@@ -130,6 +158,14 @@ watch(page, () => void load())
 watch(pageSize, () => {
   page.value = 1
   void load()
+})
+
+/** 顶栏切换门店后重新拉取本店房型、筛选选项与看板数据 */
+watchCurrentHotel(() => {
+  page.value = 1
+  roomTypeId.value = ''
+  floor.value = ''
+  void Promise.all([loadRoomTypes(), loadFilterOptions(), load()])
 })
 
 onMounted(async () => {
@@ -197,6 +233,17 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
     <p v-if="roomTypeError" class="room-status__notice" role="status">
       房型名称加载失败，暂以房型 ID 显示：{{ roomTypeError }}
     </p>
+
+    <!-- 房态分布：按当前页数据统计，标题显式标注「本页」 -->
+    <section v-if="items.length > 0" class="surface-card room-status__distribution">
+      <header class="room-status__distribution-header">
+        <h3 class="room-status__distribution-title">房态分布</h3>
+        <p class="room-status__distribution-hint">
+          本页 {{ items.length.toLocaleString('zh-CN') }} 间 · 点击图例可筛选房态
+        </p>
+      </header>
+      <RoomStatusDonut :counts="statusCounts" :active="status" @select="toggleStatus" />
+    </section>
 
     <div class="surface-card room-status__body">
       <AsyncSection
@@ -317,6 +364,31 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 .room-status__notice {
   color: var(--color-status-cleaning);
+  font-size: var(--font-size-body-sm);
+}
+
+.room-status__distribution {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.room-status__distribution-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.room-status__distribution-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.room-status__distribution-hint {
+  color: var(--color-text-muted);
   font-size: var(--font-size-body-sm);
 }
 </style>

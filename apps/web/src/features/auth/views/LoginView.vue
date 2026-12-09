@@ -11,6 +11,7 @@ import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'eleme
 import type { FormInstance, FormRules } from 'element-plus'
 
 import { toApiError } from '@/shared/api-client'
+import LoginIllustration from '@/shared/illustrations/LoginIllustration.vue'
 import {
   NETWORK_UNAVAILABLE_MESSAGE,
   RESTORE_FAILED_MESSAGE,
@@ -159,6 +160,11 @@ async function retryRestore(): Promise<void> {
   <main class="login-page">
     <section class="surface-card login-card" aria-labelledby="login-title">
       <header class="login-card__header">
+        <LoginIllustration
+          class="login-card__illustration"
+          aria-hidden="true"
+          label="前台接待台插画"
+        />
         <h1 id="login-title">员工登录</h1>
         <p class="login-card__hint">请使用酒店分配的员工账号登录管理后台</p>
       </header>
@@ -232,6 +238,12 @@ async function retryRestore(): Promise<void> {
           登录
         </ElButton>
       </ElForm>
+
+      <!-- 公开入口：注册（需邀请码）与找回密码，均可在未登录时访问 -->
+      <nav class="login-card__links" aria-label="登录相关入口">
+        <a href="/forgot-password">忘记密码</a>
+        <a href="/register">使用邀请码注册</a>
+      </nav>
     </section>
   </main>
 </template>
@@ -265,6 +277,23 @@ async function retryRestore(): Promise<void> {
 .login-card__hint {
   color: var(--color-text-muted);
   font-size: var(--font-size-body-sm);
+}
+
+.login-card__illustration {
+  max-width: 160px;
+  margin-bottom: var(--space-1);
+}
+
+.login-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-body-sm);
+}
+
+.login-card__links a {
+  color: var(--color-brand);
 }
 
 .login-card__alert {

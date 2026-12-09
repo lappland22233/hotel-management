@@ -20,6 +20,7 @@ import {
 } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 
+import MoneyText from '@/shared/MoneyText.vue'
 import { describeSubmitFailure } from '@/shared/form-errors'
 import { countNights, hotelToday } from '@/shared/hotel-date'
 import { formatCurrency } from '@/shared/money'
@@ -64,13 +65,20 @@ const selectedRoomType = computed(
   () => props.roomTypes.find((item) => item.id === form.roomTypeId) ?? null,
 )
 const nights = computed(() => countNights(form.checkinDate, form.checkoutDate))
-const estimatedTotal = computed(() => {
+
+/** 参考总价（分）与记账币种；展示交给 `MoneyText`，按设置汇率折算并标注估算 */
+const estimatedCents = computed(() => {
   const roomType = selectedRoomType.value
   if (!roomType || nights.value <= 0) {
     return null
   }
-  return formatCurrency(roomType.nightlyRateCents * nights.value, roomType.currency)
+  return roomType.nightlyRateCents * nights.value
 })
+const estimatedCurrency = computed(() => selectedRoomType.value?.currency ?? 'CNY')
+
+/** 下拉选项文案只能用字符串，本币金额在此保持原样；折算后的价格在下方 `MoneyText` 展示 */
+const roomTypeOptionLabel = (item: AdminRoomType): string =>
+  `${item.name}（最多 ${item.capacity} 人，${formatCurrency(item.nightlyRateCents, item.currency)}／晚）`
 
 const createEmpty = (): FormState => ({
   roomTypeId: '',
@@ -228,7 +236,7 @@ async function submit(): Promise<void> {
           <ElOption
             v-for="item in props.roomTypes"
             :key="item.id"
-            :label="`${item.name}（最多 ${item.capacity} 人，${formatCurrency(item.nightlyRateCents, item.currency)}／晚）`"
+            :label="roomTypeOptionLabel(item as AdminRoomType)"
             :value="item.id"
             :disabled="!item.enabled && item.id !== form.roomTypeId"
           />
@@ -271,8 +279,12 @@ async function submit(): Promise<void> {
         </ElFormItem>
       </div>
 
-      <p v-if="estimatedTotal" class="form-hint">
-        共 {{ nights }} 晚，参考总价约 {{ estimatedTotal }}（实际报价以酒店确认为准）。
+      <p v-if="estimatedCents !== null" class="form-hint">
+        共 {{ nights }} 晚，参考总价约
+        <MoneyText
+          :amount-cents="estimatedCents"
+          :currency="estimatedCurrency"
+        />（实际报价以酒店确认为准）。
       </p>
 
       <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>

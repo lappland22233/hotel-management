@@ -4,6 +4,7 @@
  * 支持状态与入住日区间筛选；新建/编辑、取消（说明影响并二次确认）、详情抽屉。
  */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ElButton,
   ElDatePicker,
@@ -22,9 +23,9 @@ import {
 import { hasPermission } from '@/features/auth/permissions'
 import { currentUser } from '@/features/auth/session'
 import AsyncSection from '@/shared/AsyncSection.vue'
+import MoneyText from '@/shared/MoneyText.vue'
 import { describeSubmitFailure } from '@/shared/form-errors'
 import { formatDateTime } from '@/shared/hotel-date'
-import { formatCurrency } from '@/shared/money'
 import {
   cancelReservation,
   fetchReservation,
@@ -40,6 +41,9 @@ import type {
 } from '../api/types'
 import ReservationFormDialog from '../components/ReservationFormDialog.vue'
 import { createIdempotencyGate } from '../api/idempotency'
+import { watchCurrentHotel } from '../hotel-store'
+
+const router = useRouter()
 
 const items = ref<ReservationSummary[]>([])
 const total = ref(0)
@@ -74,10 +78,9 @@ const statusOptions = Object.entries(RESERVATION_STATUS_LABELS) as [ReservationS
 const roomTypeName = (id: string): string =>
   roomTypes.value.find((item) => item.id === id)?.name ?? id
 
-const roomTypeRate = (id: string): string => {
-  const roomType = roomTypes.value.find((item) => item.id === id)
-  return roomType ? formatCurrency(roomType.nightlyRateCents, roomType.currency) : '—'
-}
+/** 房型单价用于「金额参考」列，展示统一交给 `MoneyText`（含汇率折算与缺失提示） */
+const roomTypeOf = (id: string): AdminRoomType | null =>
+  roomTypes.value.find((item) => item.id === id) ?? null
 
 async function loadRoomTypes(): Promise<void> {
   try {
@@ -115,9 +118,9 @@ function applyFilters(): void {
   void load()
 }
 
+/** 新建走独立表单页 `/admin/reservations/new`；编辑仍用本页弹窗 */
 function openCreate(): void {
-  editing.value = null
-  dialogVisible.value = true
+  void router.push('/admin/reservations/new')
 }
 
 async function openEdit(row: ReservationSummary): Promise<void> {
@@ -187,6 +190,12 @@ watch(page, () => void load())
 watch(pageSize, () => {
   page.value = 1
   void load()
+})
+
+/** 顶栏切换门店后重新拉取本店房型与预订 */
+watchCurrentHotel(() => {
+  page.value = 1
+  void Promise.all([loadRoomTypes(), load()])
 })
 
 onMounted(async () => {
@@ -281,8 +290,16 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
                 </ElTag>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="金额参考" min-width="120">
-              <template #default="{ row }">{{ roomTypeRate(row.roomTypeId) }}／晚</template>
+            <ElTableColumn label="金额参考" min-width="180">
+              <template #default="{ row }">
+                <template v-if="roomTypeOf(row.roomTypeId)">
+                  <MoneyText
+                    :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
+                    :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
+                  />／晚
+                </template>
+                <span v-else>—</span>
+              </template>
             </ElTableColumn>
             <ElTableColumn label="操作" min-width="200">
               <template #default="{ row }">
@@ -379,6 +396,18 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           <div>
             <dt>入住人数</dt>
             <dd>{{ detail.guestCount }} 人</dd>
+          </div>
+          <div>
+            <dt>每晚房价</dt>
+            <dd>
+              <template v-if="roomTypeOf(detail.roomTypeId)">
+                <MoneyText
+                  :amount-cents="roomTypeOf(detail.roomTypeId)?.nightlyRateCents ?? 0"
+                  :currency="roomTypeOf(detail.roomTypeId)?.currency ?? 'CNY'"
+                />
+              </template>
+              <span v-else>—</span>
+            </dd>
           </div>
           <div>
             <dt>房间</dt>

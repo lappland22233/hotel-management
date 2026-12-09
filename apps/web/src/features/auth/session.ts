@@ -6,7 +6,15 @@
 import { reactive } from 'vue'
 
 import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-client'
-import type { LoginInput, Session, SessionUser } from './api/types'
+import type {
+  LoginInput,
+  PasswordResetConfirmInput,
+  PasswordResetRequestInput,
+  PasswordResetRequestResult,
+  RegisterInput,
+  Session,
+  SessionUser,
+} from './api/types'
 
 /** 会话状态：未尝试恢复 / 已认证 / 未认证 / 恢复失败（可重试） */
 export type SessionStatus = 'unknown' | 'authenticated' | 'anonymous' | 'error'
@@ -138,4 +146,47 @@ export async function logout(): Promise<void> {
 export function resetSession(): void {
   clearSession('unknown')
   pendingRestore = null
+}
+
+/**
+ * 凭邀请码注册员工账号（公开接口）。
+ * 角色与门店由邀请码决定，成功后与登录走同一套会话落地逻辑，因此无需二次登录。
+ * 邀请码无效或账号重复由服务端返回 `fieldErrors`，页面据此回填到对应输入框。
+ */
+export async function register(input: RegisterInput): Promise<SessionUser> {
+  const session = await requestJson<Session>('/auth/register', {
+    method: 'POST',
+    body: input,
+  })
+  return applySession(session)
+}
+
+/**
+ * 申请密码重置（公开接口，避免枚举账号）。
+ * 契约固定返回 202；无正文时归一化为空对象。开发环境额外返回 `devToken`，
+ * 页面据此展示并预填到重置页，生产环境不会返回该字段。
+ */
+export async function requestPasswordReset(username: string): Promise<PasswordResetRequestResult> {
+  const payload: PasswordResetRequestInput = { username }
+  try {
+    const body = await requestJson<PasswordResetRequestResult | null>(
+      '/auth/password-reset/request',
+      { method: 'POST', body: payload },
+    )
+    return body ?? {}
+  } catch (error) {
+    // 202 是「无正文」的成功响应；解析空 body 会抛 INVALID_RESPONSE，这里按成功处理
+    if (toApiError(error).code === ErrorCode.INVALID_RESPONSE) {
+      return {}
+    }
+    throw error
+  }
+}
+
+/**
+ * 用一次性令牌重置密码（公开接口），成功为 204。
+ * 改密成功后该员工的全部会话失效，因此不写入本地会话，页面引导回登录页。
+ */
+export async function confirmPasswordReset(input: PasswordResetConfirmInput): Promise<void> {
+  await requestJson<void>('/auth/password-reset/confirm', { method: 'POST', body: input })
 }

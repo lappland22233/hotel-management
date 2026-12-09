@@ -1,0 +1,309 @@
+/**
+ * 营收报表页测试。
+ *
+ * 用 stub `fetch`（真实走 `api-client` 与 `admin-api`）验证：
+ * 默认区间、筛选变化触发新请求、导出 URL 参数与文件名、空态与 400/403/网络失败文案、
+ * 以及竞态保护（慢的旧响应不覆盖新结果）。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { ElDatePicker, ElSelect } from 'element-plus'
+
+import ReportsView from './ReportsView.vue'
+import { resetHotelStore, setCurrentHotel } from '../hotel-store'
+import { resetExchangeRates } from '@/shared/exchange-rates'
+import { formatCurrency } from '@/shared/money'
+import { hotelToday } from '@/shared/hotel-date'
+
+vi.mock('@/features/auth/session', () => ({
+  currentUser: () => ({
+    id: 's1',
+    username: 'manager',
+    displayName: '张经理',
+    role: 'manager',
+    hotelId: 'h1',
+  }),
+  currentCsrfToken: () => 'csrf',
+  useSession: () => ({ user: null, csrfToken: null, status: 'authenticated', errorMessage: null }),
+  restoreSession: vi.fn(),
+  login: vi.fn(),
+  logout: vi.fn(),
+  resetSession: vi.fn(),
+}))
+
+interface FetchCall {
+  url: string
+  init: RequestInit | undefined
+}
+
+const calls: FetchCall[] = []
+/** 依次消费的报表响应；用尽后回落到默认报表 */
+let revenueResponses: Array<() => Response | Promise<Response>> = []
+
+const report = {
+  hotelId: 'h1',
+  currency: 'CNY',
+  from: '2027-01-01',
+  to: '2027-01-31',
+  nights: 120,
+  reservations: 40,
+  totalCents: 12000000,
+  byDate: [
+    { date: '2027-01-01', nights: 10, amountCents: 1000000 },
+    { date: '2027-01-02', nights: 5, amountCents: 500000 },
+  ],
+  byRoomType: [
+    { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 8000000 },
+    { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 4000000 },
+  ],
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(),
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  } as unknown as Response
+}
+
+function csvResponse(body: string): Response {
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    json: async () => ({}),
+    text: async () => body,
+  } as unknown as Response
+}
+
+function stubFetch(): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const call: FetchCall = { url: String(input), init }
+      calls.push(call)
+      const path = new URL(call.url, 'http://localhost').pathname
+      if (path.endsWith('/admin/hotels')) {
+        return jsonResponse([{ id: 'h1', name: '示例酒店', enabled: true, currency: 'CNY' }])
+      }
+      if (path.endsWith('/admin/reports/revenue/export')) {
+        return csvResponse('date,amount\n2027-01-01,10000')
+      }
+      if (path.endsWith('/admin/reports/revenue')) {
+        const handler = revenueResponses.shift()
+        return handler ? handler() : jsonResponse(report)
+      }
+      return jsonResponse({})
+    }),
+  )
+}
+
+/** 报表请求（不含导出与门店）的 URL 列表 */
+function revenueCalls(): URL[] {
+  return calls
+    .map((call) => new URL(call.url, 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/admin/reports/revenue'))
+}
+
+function exportCalls(): URL[] {
+  return calls
+    .map((call) => new URL(call.url, 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/admin/reports/revenue/export'))
+}
+
+const global = { plugins: [ElementPlus] }
+
+/**
+ * 每个用例结束后卸载组件：
+ * 报表页注册了 `watchCurrentHotel`，残留实例会在下一个用例重置门店时发请求，
+ * 导致用例之间互相污染（请求计数与响应队列都会串）。
+ */
+enableAutoUnmount(afterEach)
+
+async function mountView() {
+  const wrapper = mount(ReportsView, { global })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  calls.length = 0
+  revenueResponses = []
+  resetHotelStore()
+  // 先把门店上下固定下来：否则 `loadHotels()` 落定门店时会再触发一次重查询，
+  // 请求计数与响应队列都会与用例意图错位
+  setCurrentHotel('h1')
+  resetExchangeRates()
+  stubFetch()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  resetHotelStore()
+  resetExchangeRates()
+})
+
+describe('ReportsView', () => {
+  it('默认按「本月初至今天」查询，并渲染 KPI 与图表', async () => {
+    const wrapper = await mountView()
+
+    const today = hotelToday()
+    const url = revenueCalls()[0]
+    expect(url?.searchParams.get('from')).toBe(`${today.slice(0, 7)}-01`)
+    expect(url?.searchParams.get('to')).toBe(today)
+
+    expect(wrapper.text()).toContain('营收报表')
+    // 总金额走 MoneyText，房晚数与预订数走 toLocaleString
+    expect(wrapper.text()).toContain(formatCurrency(12000000, 'CNY'))
+    expect(wrapper.text()).toContain('120')
+    expect(wrapper.text()).toContain('40')
+    // 两个图表都有 role="img" 与含关键数据的 aria-label
+    const charts = wrapper.findAll('svg[role="img"]')
+    expect(charts).toHaveLength(2)
+    expect(charts[0]?.attributes('aria-label')).toContain('按日营收柱状图')
+    expect(charts[1]?.attributes('aria-label')).toContain('按房型营收条形图')
+    expect(wrapper.findAll('.bar-chart__bar')).toHaveLength(2)
+    expect(wrapper.findAll('.hbar-chart__bar')).toHaveLength(2)
+  })
+
+  it('切换展示币种触发新请求并带上 displayCurrency', async () => {
+    const wrapper = await mountView()
+    expect(revenueCalls()).toHaveLength(1)
+
+    const select = wrapper.findComponent(ElSelect)
+    select.vm.$emit('update:modelValue', 'USD')
+    select.vm.$emit('change', 'USD')
+    await flushPromises()
+
+    const urls = revenueCalls()
+    expect(urls).toHaveLength(2)
+    expect(urls[1]?.searchParams.get('displayCurrency')).toBe('USD')
+    expect(urls[1]?.searchParams.get('from')).toBe(urls[0]?.searchParams.get('from'))
+  })
+
+  it('切换日期区间触发新请求，参数随区间变化', async () => {
+    const wrapper = await mountView()
+
+    wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', ['2027-02-01', '2027-02-10'])
+    await flushPromises()
+
+    const urls = revenueCalls()
+    expect(urls.length).toBeGreaterThanOrEqual(2)
+    const last = urls[urls.length - 1]
+    expect(last?.searchParams.get('from')).toBe('2027-02-01')
+    expect(last?.searchParams.get('to')).toBe('2027-02-10')
+  })
+
+  it('导出带当前筛选与 format=csv，文件名按区间命名', async () => {
+    const wrapper = await mountView()
+
+    const downloads: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download)
+    })
+    const createObjectURL = vi.fn(() => 'blob:mock-report')
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() })
+
+    const button = wrapper.findAll('button').find((item) => item.text().includes('导出 CSV'))
+    expect(button).toBeDefined()
+    await button!.trigger('click')
+    await flushPromises()
+
+    const url = exportCalls()[0]
+    expect(url?.searchParams.get('format')).toBe('csv')
+    expect(url?.searchParams.get('from')).toBe(revenueCalls()[0]?.searchParams.get('from'))
+    expect(url?.searchParams.get('to')).toBe(revenueCalls()[0]?.searchParams.get('to'))
+
+    const from = revenueCalls()[0]?.searchParams.get('from')
+    const to = revenueCalls()[0]?.searchParams.get('to')
+    expect(downloads).toEqual([`营收报表-${from}-${to}.csv`])
+    expect(createObjectURL).toHaveBeenCalled()
+  })
+
+  it('空结果显示空态，不画空坐标轴', async () => {
+    revenueResponses = [
+      () =>
+        jsonResponse({
+          ...report,
+          nights: 0,
+          reservations: 0,
+          totalCents: 0,
+          byDate: [],
+          byRoomType: [],
+        }),
+    ]
+
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('该区间内还没有营收数据')
+    expect(wrapper.findAll('svg[role="img"]')).toHaveLength(0)
+  })
+
+  it('400 时提示日期区间不合法', async () => {
+    revenueResponses = [
+      () => jsonResponse({ code: 'VALIDATION_ERROR', message: '起始日晚于截止日' }, 400),
+    ]
+
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('请求失败')
+    expect(wrapper.text()).toContain('日期区间不合法')
+  })
+
+  it('403 时提示缺少 report:view 权限', async () => {
+    revenueResponses = [() => jsonResponse({ code: 'FORBIDDEN', message: '无权限' }, 403)]
+
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('没有查看营收报表的权限')
+  })
+
+  it('网络失败与 400/403 文案区分', async () => {
+    revenueResponses = [
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ]
+
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('网络异常')
+    expect(wrapper.text()).not.toContain('日期区间不合法')
+    expect(wrapper.text()).not.toContain('没有查看营收报表的权限')
+  })
+
+  it('慢的旧响应不会覆盖新筛选的结果（竞态保护）', async () => {
+    let releaseFirst: (response: Response) => void = () => undefined
+    revenueResponses = [
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseFirst = resolve
+        }),
+      () => jsonResponse({ ...report, totalCents: 999900 }),
+    ]
+
+    const wrapper = await mountView()
+    // 第一次请求未返回，界面仍在加载
+    expect(wrapper.text()).toContain('加载中')
+
+    const select = wrapper.findComponent(ElSelect)
+    select.vm.$emit('update:modelValue', 'USD')
+    select.vm.$emit('change', 'USD')
+    await flushPromises()
+
+    // 新请求先回来，界面显示新结果
+    expect(wrapper.text()).toContain(formatCurrency(999900, 'CNY'))
+
+    // 旧请求随后返回，必须被丢弃
+    releaseFirst(jsonResponse(report))
+    await flushPromises()
+    expect(wrapper.text()).toContain(formatCurrency(999900, 'CNY'))
+    expect(wrapper.text()).not.toContain(formatCurrency(12000000, 'CNY'))
+  })
+})

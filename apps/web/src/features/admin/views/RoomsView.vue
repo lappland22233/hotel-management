@@ -23,6 +23,7 @@ import { describeSubmitFailure } from '@/shared/form-errors'
 import { fetchRooms, fetchRoomTypes, markRoomClean } from '../api/admin-api'
 import { CLEANING_STATUS_LABELS } from '../api/types'
 import type { AdminRoomType, Room } from '../api/types'
+import { watchCurrentHotel } from '../hotel-store'
 import RoomFormDialog from '../components/RoomFormDialog.vue'
 
 const items = ref<Room[]>([])
@@ -113,6 +114,12 @@ watch(page, () => void load())
 watch(pageSize, () => {
   page.value = 1
   void load()
+})
+
+/** 顶栏切换门店后重新拉取本店房型与房间 */
+watchCurrentHotel(() => {
+  page.value = 1
+  void Promise.all([loadRoomTypes(), load()])
 })
 
 onMounted(async () => {

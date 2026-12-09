@@ -6,12 +6,15 @@
 import { useRouter } from 'vue-router'
 import { ElButton } from 'element-plus'
 
+import NotFoundIllustration from '@/shared/illustrations/NotFoundIllustration.vue'
+
 const router = useRouter()
 </script>
 
 <template>
   <main class="not-found">
     <section class="surface-card not-found__card" aria-labelledby="not-found-title">
+      <NotFoundIllustration class="not-found__illustration" aria-hidden="true" />
       <p class="not-found__code">404</p>
       <h1 id="not-found-title">页面不存在</h1>
       <p class="not-found__text">访问的地址不存在或已移除，请从后台菜单重新进入。</p>
@@ -47,6 +50,10 @@ const router = useRouter()
   color: var(--color-brand);
   font-size: var(--font-size-title);
   font-weight: 600;
+}
+
+.not-found__illustration {
+  max-width: 140px;
 }
 
 .not-found__text {
