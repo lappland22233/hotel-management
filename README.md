@@ -41,11 +41,44 @@
 - 前端按权限控制菜单、路由和按钮。服务端逐请求校验角色以及对目标资源的操作权限。列表默认只展示办理业务所需的住客信息。
 - 取消预订、退房和停用房间前明确展示影响并要求确认。提交失败保留用户输入，成功后刷新相关列表和房态。
 
+## 目录结构
+
+前端代码统一放在 `apps/web`，Node.js 后端代码和数据库迁移统一放在 `apps/api`。前端采用 Vue 3 + Vite 的单应用结构，三个模块各自维护页面，统一由 Vue Router 接入。后端子目录随功能开发创建。
+
+```text
+apps/
+├── web/
+│   ├── public/            # 直接由浏览器访问的静态文件
+│   └── src/
+│       ├── assets/        # 由 Vite 处理的图片、字体等资源
+│       ├── features/
+│       │   ├── portal/
+│       │   │   └── views/ # 门户组维护首页、房型列表和详情
+│       │   ├── auth/
+│       │   │   └── views/ # 登录组维护登录页面
+│       │   └── admin/
+│       │       └── views/ # 管理后台组维护房态、预订等后台页面
+│       ├── router/        # 路由与导航守卫
+│       ├── shared/        # 公用组件和请求客户端
+│       └── styles/        # Element Plus 主题和全局样式
+└── api/
+    ├── src/
+    │   ├── modules/
+    │   │   ├── public/    # 门户公开查询
+    │   │   ├── auth/      # 员工认证和会话
+    │   │   └── admin/     # 房态、预订、入住退房和员工管理
+    │   └── db/            # 数据库连接和运行时配置
+    └── migrations/        # 按顺序执行的数据库迁移
+```
+
+前端初始化时，`index.html`、`vite.config.ts` 和 `package.json` 放在 `apps/web` 根目录，应用入口 `main.ts` 和根组件 `App.vue` 放在 `apps/web/src`。各组将自己的路由页面放在模块的 `views/`，专用组件和接口调用按需在同一模块下创建 `components/` 和 `api/`。模块路由可由各组在模块内定义，由 `src/router/` 统一注册。跨模块复用的组件和请求客户端放在 `src/shared/`，共用主题放在 `src/styles/`。
+
+后端 HTTP 接口、业务逻辑和数据访问按所属模块组织，由管理后台组统一维护。
+
 ## 技术与协作规范
 
 - 前端使用 Vue 3、Vite、Vue Router、Element Plus 和 TypeScript，单文件组件统一使用 `<script setup lang="ts">`。后端使用 Node.js 和 TypeScript。项目初始化时统一固定 Node.js LTS 主版本，提交包管理器锁文件。
 - TypeScript 开启 `strict`。外部输入在边界处校验，跨模块调用以明确的请求和响应类型约定。使用 ESLint、Prettier 和 `vue-tsc`。代码标识符用英文，变量和函数用 `camelCase`，组件和类型用 `PascalCase`，目录和 URL 用 `kebab-case`。
-- 建议根目录按 `apps/web` 和 `apps/api` 组织。前端分别在 `src/features/portal`、`src/features/auth`、`src/features/admin` 维护三部分。共享主题、基础组件、请求客户端和路由入口集中维护。模块通过共享接口协作，避免直接引用其他模块的内部页面状态。
 - API 统一使用 `/api/v1`，公开房型查询、认证及管理操作分别归属 `/public`、`/auth` 和 `/admin`。分页列表统一返回 `{ items, total, page, pageSize }`。错误响应包含稳定的 `code` 和可展示的 `message`，字段校验错误可附 `fieldErrors`。统一处理 401、403 和 409，库存或房态冲突返回 409。
 - 入住日、离店日按酒店当地日期使用 `YYYY-MM-DD`，房晚按入住日包含、离店日不包含计算。操作时间采用带时区的 ISO 8601 时间戳。金额使用整数分和明确币种。
 - 门户组和登录组提供页面所需的数据、交互及错误反馈要求，管理后台组据此制定并维护 API 契约。各组先对齐路由、请求和响应字段、权限要求及错误码，再并行开发。接口未就绪时，前端使用符合契约的模拟数据，联调时切换为真实 API。
