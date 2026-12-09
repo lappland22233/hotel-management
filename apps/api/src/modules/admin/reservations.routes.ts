@@ -1,0 +1,179 @@
+import { Router } from 'express'
+import type { Request, RequestHandler, Response } from 'express'
+import { z } from 'zod'
+
+import { getAuth, requirePermission } from '../../http/auth.ts'
+import { errors } from '../../http/errors.ts'
+import {
+  findIdempotent,
+  idempotencyPath,
+  requireIdempotencyKey,
+  requestHash,
+  saveIdempotent,
+} from '../../http/idempotency.ts'
+import { parseWith } from '../../http/validation.ts'
+import {
+  cancelReservation,
+  checkIn,
+  checkOut,
+  createReservation,
+  listReservations,
+  loadReservationRow,
+  updateReservation,
+} from './reservations.service.ts'
+import { toReservation } from '../shared/mappers.ts'
+import { idParamsSchema, localDateSchema, paginationSchema, toPagination } from '../shared/schemas.ts'
+
+const reservationStatusValues = ['reserved', 'checked_in', 'checked_out', 'cancelled'] as const
+
+const reservationInputSchema = z.strictObject({
+  roomTypeId: z.string().trim().min(1, '请选择房型').max(200, '内容过长'),
+  checkinDate: localDateSchema,
+  checkoutDate: localDateSchema,
+  guestCount: z.number().int('入住人数必须为正整数').min(1, '入住人数必须为正整数'),
+  contactName: z.string().trim().min(1, '请填写联系人').max(100, '联系人姓名过长'),
+  contactPhone: z
+    .string()
+    .trim()
+    .min(1, '请填写联系电话')
+    .max(50, '联系电话过长')
+    .regex(/^[0-9+\-\s()]{3,50}$/, '联系电话格式不正确'),
+})
+
+const updateReservationSchema = reservationInputSchema.partial()
+
+const listQuerySchema = z.strictObject({
+  status: z.enum(reservationStatusValues).optional(),
+  checkinDateFrom: localDateSchema.optional(),
+  checkinDateTo: localDateSchema.optional(),
+  ...paginationSchema.shape,
+})
+
+const checkInSchema = z.strictObject({
+  roomId: z.string().trim().min(1, '请选择房间').max(200, '内容过长'),
+})
+
+/** 幂等动作的返回：状态码与响应体由包装函数统一回放。 */
+interface IdempotentOutcome {
+  status: number
+  body: unknown
+}
+
+/**
+ * 写动作的幂等包装。
+ * 同员工 + 方法 + 路径 + 键且内容一致时原样回放原状态码与响应体；
+ * 内容不同由 findIdempotent 抛出 409 IDEMPOTENCY_CONFLICT；只缓存 2xx 成功响应。
+ */
+function idempotentAction(
+  handler: (req: Request, res: Response) => IdempotentOutcome,
+): RequestHandler {
+  return (req, res, next) => {
+    try {
+      const key = requireIdempotencyKey(req)
+      const path = idempotencyPath(req)
+      const hash = requestHash(req.body ?? null)
+      const staffId = getAuth(res).staff.id
+
+      const replayed = findIdempotent(staffId, req.method, path, key, hash)
+      if (replayed) {
+        // 幂等回放不重复写审计日志
+        res.locals.auditSkip = true
+        res.status(replayed.status).json(replayed.body)
+        return
+      }
+
+      const outcome = handler(req, res)
+      if (outcome.status >= 200 && outcome.status < 300) {
+        saveIdempotent(staffId, req.method, path, key, hash, outcome.status, outcome.body)
+      }
+      res.status(outcome.status).json(outcome.body)
+    } catch (error) {
+      next(error)
+    }
+  }
+}
+
+/** 预订管理：列表与详情对前台及以上开放，写动作与办理入住退房按权限码校验。 */
+export const adminReservationsRouter: Router = Router()
+
+adminReservationsRouter.get(
+  '/reservations',
+  requirePermission('reservation:view'),
+  (req, res) => {
+    const query = parseWith(listQuerySchema, req.query, '查询条件有误，请检查后重试')
+    const { checkinDateFrom, checkinDateTo } = query
+    if (
+      checkinDateFrom !== undefined &&
+      checkinDateTo !== undefined &&
+      checkinDateFrom > checkinDateTo
+    ) {
+      throw errors.validation('入住日期起始日不能晚于截止日', {
+        checkinDateFrom: '起始日不能晚于截止日',
+      })
+    }
+    const { page, pageSize } = toPagination(query)
+    res.json(
+      listReservations(
+        { status: query.status, checkinDateFrom, checkinDateTo },
+        page,
+        pageSize,
+      ),
+    )
+  },
+)
+
+adminReservationsRouter.get(
+  '/reservations/:id',
+  requirePermission('reservation:view'),
+  (req, res) => {
+    const { id } = parseWith(idParamsSchema, req.params)
+    res.json(toReservation(loadReservationRow(id)))
+  },
+)
+
+adminReservationsRouter.post(
+  '/reservations',
+  requirePermission('reservation:manage'),
+  idempotentAction((req) => {
+    const input = parseWith(reservationInputSchema, req.body)
+    return { status: 201, body: createReservation(input) }
+  }),
+)
+
+adminReservationsRouter.patch(
+  '/reservations/:id',
+  requirePermission('reservation:manage'),
+  (req, res) => {
+    const { id } = parseWith(idParamsSchema, req.params)
+    const patch = parseWith(updateReservationSchema, req.body)
+    res.json(updateReservation(id, patch))
+  },
+)
+
+adminReservationsRouter.post(
+  '/reservations/:id/cancel',
+  requirePermission('reservation:manage'),
+  idempotentAction((req) => {
+    const { id } = parseWith(idParamsSchema, req.params)
+    return { status: 200, body: cancelReservation(id) }
+  }),
+)
+
+adminReservationsRouter.post(
+  '/reservations/:id/check-in',
+  requirePermission('reservation:operate'),
+  idempotentAction((req, res) => {
+    const { id } = parseWith(idParamsSchema, req.params)
+    const input = parseWith(checkInSchema, req.body)
+    return { status: 200, body: checkIn(id, input.roomId, getAuth(res).staff.id) }
+  }),
+)
+
+adminReservationsRouter.post(
+  '/reservations/:id/check-out',
+  requirePermission('reservation:operate'),
+  idempotentAction((req, res) => {
+    const { id } = parseWith(idParamsSchema, req.params)
+    return { status: 200, body: checkOut(id, getAuth(res).staff.id) }
+  }),
+)
