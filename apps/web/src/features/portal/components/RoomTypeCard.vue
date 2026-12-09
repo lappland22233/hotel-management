@@ -4,7 +4,8 @@ import { RouterLink } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { ElButton, ElTag } from 'element-plus'
 
-import { formatAmount } from '../api/date-price'
+import { formatCurrency } from '@/shared/money'
+
 import type { RoomType } from '../api/types'
 
 /**
@@ -28,21 +29,27 @@ const detailTarget = computed(() => ({
 }))
 
 const priceText = computed(() =>
-  formatAmount(props.roomType.nightlyRateCents, props.roomType.currency),
+  formatCurrency(props.roomType.nightlyRateCents, props.roomType.currency),
 )
 
 const totalText = computed(() => {
   if (props.nights <= 0) {
     return ''
   }
-  return formatAmount(props.roomType.nightlyRateCents * props.nights, props.roomType.currency)
+  return formatCurrency(props.roomType.nightlyRateCents * props.nights, props.roomType.currency)
 })
 </script>
 
 <template>
   <article class="room-card surface-card">
-    <RouterLink v-if="roomType.imageUrls[0]" class="room-card__media" :to="detailTarget">
-      <img :src="roomType.imageUrls[0]" :alt="roomType.name" loading="lazy" />
+    <RouterLink class="room-card__media" :to="detailTarget">
+      <img
+        v-if="roomType.imageUrls[0]"
+        :src="roomType.imageUrls[0]"
+        :alt="roomType.name"
+        loading="lazy"
+      />
+      <span v-else class="room-card__placeholder">暂无图片</span>
     </RouterLink>
 
     <div class="room-card__body">
@@ -112,6 +119,17 @@ const totalText = computed(() => {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
+}
+
+.room-card__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
+  background-color: var(--color-page-bg);
 }
 
 .room-card__body {
@@ -220,7 +238,8 @@ const totalText = computed(() => {
     flex: 0 0 320px;
   }
 
-  .room-card__media img {
+  .room-card__media img,
+  .room-card__placeholder {
     height: 100%;
     aspect-ratio: auto;
   }

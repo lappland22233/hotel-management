@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ErrorCode, requestJson } from '../api-client'
+import { ErrorCode, requestJson } from './api-client'
 
 afterEach(() => {
   vi.unstubAllGlobals()

@@ -3,7 +3,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElButton, ElDatePicker, ElForm, ElFormItem, ElInputNumber } from 'element-plus'
 import type { DatePickerProps, FormInstance, FormRules } from 'element-plus'
 
-import { addDays, countNights, formatLocalDate, today } from '../api/date-price'
+import { countNights, hotelToday } from '@/shared/hotel-date'
+
+import { addDays, formatLocalDate } from '../date'
 import type { LocalDate, RoomTypeFilters } from '../api/types'
 
 /**
@@ -45,7 +47,7 @@ watch(
 const nights = computed(() => countNights(form.checkinDate, form.checkoutDate))
 
 const disabledDate: DatePickerProps['disabledDate'] = (date: Date) =>
-  formatLocalDate(date) < today()
+  formatLocalDate(date) < hotelToday()
 
 const rules: FormRules<RoomSearchValues> = {
   checkinDate: [{ required: true, message: '请选择入住日', trigger: 'change' }],
@@ -88,7 +90,7 @@ async function handleSubmit(): Promise<void> {
 }
 
 function handleReset(): void {
-  const start = today()
+  const start = hotelToday()
   form.checkinDate = start
   form.checkoutDate = addDays(start, 1)
   form.guestCount = 2

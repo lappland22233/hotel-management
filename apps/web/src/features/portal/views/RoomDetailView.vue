@@ -3,15 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { ElButton, ElTag } from 'element-plus'
 
-import AsyncSection from '@/features/portal/components/AsyncSection.vue'
+import AsyncSection from '@/shared/AsyncSection.vue'
+import { countNights, hotelToday, isCalendarDate } from '@/shared/hotel-date'
+import { formatCurrency } from '@/shared/money'
 import { fetchRoomTypeDetail, toApiError } from '@/features/portal/api/portal-api'
-import {
-  addDays,
-  countNights,
-  formatAmount,
-  isValidLocalDate,
-  today,
-} from '@/features/portal/api/date-price'
+import { ErrorCode } from '@/shared/api-client'
+import { addDays } from '@/features/portal/date'
 import type { RoomType } from '@/features/portal/api/types'
 import { canContactHotel, hotelProfile } from '@/features/portal/hotel-profile'
 
@@ -31,10 +28,10 @@ function parseGuests(value: unknown): number {
 }
 
 function parseDate(value: unknown, fallback: string): string {
-  return typeof value === 'string' && isValidLocalDate(value) ? value : fallback
+  return typeof value === 'string' && isCalendarDate(value) ? value : fallback
 }
 
-const defaultCheckIn = today()
+const defaultCheckIn = hotelToday()
 const checkinDate = computed(() =>
   parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn),
 )
@@ -54,14 +51,14 @@ const priceText = computed(() => {
   if (!detail.value) {
     return ''
   }
-  return formatAmount(detail.value.nightlyRateCents, detail.value.currency)
+  return formatCurrency(detail.value.nightlyRateCents, detail.value.currency)
 })
 
 const totalText = computed(() => {
   if (!detail.value || nights.value <= 0) {
     return ''
   }
-  return formatAmount(detail.value.nightlyRateCents * nights.value, detail.value.currency)
+  return formatCurrency(detail.value.nightlyRateCents * nights.value, detail.value.currency)
 })
 
 const activeImage = computed(() => {
@@ -99,7 +96,8 @@ async function loadDetail(): Promise<void> {
       return
     }
     const apiError = toApiError(error)
-    if (apiError.status !== 404) {
+    // 房型不存在或不支持所选人数时展示未找到态，其余按查询失败处理
+    if (apiError.code !== ErrorCode.NOT_FOUND) {
       errorMessage.value = apiError.message
     }
     detail.value = null
@@ -141,28 +139,26 @@ onBeforeUnmount(() => {
       <span aria-current="page">{{ detail?.name ?? '房型详情' }}</span>
     </nav>
 
-    <AsyncSection
-      :loading="loading"
-      loading-text="正在加载房型详情…"
-      :error-message="errorMessage"
-      :empty="!loading && !errorMessage && !detail"
-      empty-title="未找到该房型"
-      empty-description="该房型可能已下线，请返回房型列表查看其他房型。"
-      @retry="loadDetail"
-    >
-      <template #empty-action>
+    <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="loadDetail">
+      <div v-if="!detail" class="room-detail-view__empty">
+        <p class="room-detail-view__empty-title">未找到该房型</p>
+        <p class="room-detail-view__empty-desc">
+          该房型可能已下线，或不支持所选入住人数。请返回房型列表查看其他房型。
+        </p>
         <RouterLink :to="{ name: 'portal-room-list' }">
           <ElButton type="primary" plain>返回房型列表</ElButton>
         </RouterLink>
-      </template>
+      </div>
 
-      <article v-if="detail" class="room-detail">
-        <section v-if="activeImage" class="room-detail__gallery surface-card">
+      <article v-else class="room-detail">
+        <section class="room-detail__gallery surface-card">
           <img
+            v-if="activeImage"
             class="room-detail__image"
             :src="activeImage"
             :alt="`${detail.name} · 图片 ${activeImageIndex + 1}`"
           />
+          <p v-else class="room-detail__image-placeholder">暂无图片</p>
           <div v-if="detail.imageUrls.length > 1" class="room-detail__thumbs">
             <button
               v-for="(image, index) in detail.imageUrls"
@@ -298,6 +294,27 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
 }
 
+.room-detail-view__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+
+.room-detail-view__empty-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.room-detail-view__empty-desc {
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
+  max-width: 36em;
+}
+
 .room-detail {
   display: flex;
   flex-direction: column;
@@ -312,6 +329,17 @@ onBeforeUnmount(() => {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
+}
+
+.room-detail__image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
+  background-color: var(--color-page-bg);
 }
 
 .room-detail__thumbs {

@@ -10,8 +10,8 @@
 
 import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-client'
 import type { PaginatedResult } from '@/shared/api-client'
+import { countNights, isCalendarDate } from '@/shared/hotel-date'
 
-import { countNights, isValidLocalDate } from './date-price'
 import { mockRoomTypes } from './mock-data'
 import type { RoomType, RoomTypeFilters, RoomTypeQuery } from './types'
 
@@ -58,10 +58,10 @@ function validateQuery(query: RoomTypeQuery): void {
   const fieldErrors: Record<string, string> = {}
 
   if (checkinDate !== undefined || checkoutDate !== undefined) {
-    if (checkinDate === undefined || !isValidLocalDate(checkinDate)) {
+    if (checkinDate === undefined || !isCalendarDate(checkinDate)) {
       fieldErrors.checkinDate = '请选择有效的入住日'
     }
-    if (checkoutDate === undefined || !isValidLocalDate(checkoutDate)) {
+    if (checkoutDate === undefined || !isCalendarDate(checkoutDate)) {
       fieldErrors.checkoutDate = '请选择有效的离店日'
     }
     if (

@@ -1,6 +1,10 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-/** 门户独立布局与路由，由 src/router 统一注册。 */
+/**
+ * 门户独立布局与路由，由 src/router 统一注册。
+ * 门户页面全部公开，不需要登录。
+ * 404 兜底由 src/router 统一处理。
+ */
 export const portalRoutes: RouteRecordRaw[] = [
   {
     path: '/',
@@ -23,11 +27,6 @@ export const portalRoutes: RouteRecordRaw[] = [
         name: 'portal-room-detail',
         component: () => import('./views/RoomDetailView.vue'),
         meta: { title: '房型详情' },
-      },
-      {
-        path: ':pathMatch(.*)*',
-        name: 'not-found',
-        component: () => import('./views/NotFoundView.vue'),
       },
     ],
   },

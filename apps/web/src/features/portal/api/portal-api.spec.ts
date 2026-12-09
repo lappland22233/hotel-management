@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, ErrorCode } from '@/shared/api-client'
 
-import { fetchRoomTypeDetail, fetchRoomTypes } from '../api/portal-api'
+import { fetchRoomTypeDetail, fetchRoomTypes } from './portal-api'
 
 vi.hoisted(() => {
   vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'mock')

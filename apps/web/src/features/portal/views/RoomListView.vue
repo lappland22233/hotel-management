@@ -3,12 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElPagination } from 'element-plus'
 
-import AsyncSection from '@/features/portal/components/AsyncSection.vue'
+import AsyncSection from '@/shared/AsyncSection.vue'
+import { countNights, hotelToday, isCalendarDate } from '@/shared/hotel-date'
 import RoomSearchForm from '@/features/portal/components/RoomSearchForm.vue'
 import RoomTypeCard from '@/features/portal/components/RoomTypeCard.vue'
 import type { RoomSearchValues } from '@/features/portal/components/RoomSearchForm.vue'
 import { fetchRoomTypes, toApiError } from '@/features/portal/api/portal-api'
-import { addDays, countNights, isValidLocalDate, today } from '@/features/portal/api/date-price'
+import { addDays } from '@/features/portal/date'
 import type { RoomType } from '@/features/portal/api/types'
 
 /**
@@ -25,10 +26,10 @@ function parseGuests(value: unknown): number {
 }
 
 function parseDate(value: unknown, fallback: string): string {
-  return typeof value === 'string' && isValidLocalDate(value) ? value : fallback
+  return typeof value === 'string' && isCalendarDate(value) ? value : fallback
 }
 
-const defaultCheckIn = today()
+const defaultCheckIn = hotelToday()
 const firstCheckin = parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn)
 
 const searchValues = ref<RoomSearchValues>({
@@ -214,47 +215,45 @@ onBeforeUnmount(() => {
       {{ progressText }}
     </p>
 
-    <AsyncSection
-      :loading="loading"
-      loading-text="正在查询可售房型…"
-      :error-message="errorMessage"
-      :empty="noMatchingRoomType"
-      empty-title="无匹配房型"
-      empty-description="当前筛选条件下没有满足人数要求的房型，请调整入住人数或日期后重试。"
-      @retry="handleRetry"
-    >
-      <template #empty-action>
+    <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="handleRetry">
+      <div v-if="noMatchingRoomType" class="room-list-view__empty">
+        <p class="room-list-view__empty-title">无匹配房型</p>
+        <p class="room-list-view__empty-desc">
+          当前筛选条件下没有满足人数要求的房型，请调整入住人数或日期后重试。
+        </p>
         <p class="room-list-view__empty-hint">可尝试减少入住人数，或选择其他入住日期。</p>
-      </template>
-
-      <div v-if="noAvailableRoom" class="room-list-view__soldout" role="status">
-        <p class="room-list-view__soldout-title">
-          {{ total > PAGE_SIZE ? '本页房型所选日期无房' : '所选日期无房' }}
-        </p>
-        <p class="room-list-view__soldout-desc">
-          以下房型在 {{ searchValues.checkinDate }} 至
-          {{ searchValues.checkoutDate }} 期间已售罄，请调整日期或联系酒店。
-        </p>
       </div>
 
-      <ul class="room-list-view__list">
-        <li v-for="roomType in roomTypes" :key="roomType.id">
-          <RoomTypeCard
-            :room-type="roomType"
-            :detail-query="detailQuery"
-            :nights="nights"
-            :date-range="dateRange"
-          />
-        </li>
-      </ul>
-      <ElPagination
-        v-if="total > PAGE_SIZE"
-        :current-page="currentPage"
-        :page-size="PAGE_SIZE"
-        :total="total"
-        layout="prev, pager, next"
-        @update:current-page="handlePageChange"
-      />
+      <template v-else>
+        <div v-if="noAvailableRoom" class="room-list-view__soldout" role="status">
+          <p class="room-list-view__soldout-title">
+            {{ total > PAGE_SIZE ? '本页房型所选日期无房' : '所选日期无房' }}
+          </p>
+          <p class="room-list-view__soldout-desc">
+            以下房型在 {{ searchValues.checkinDate }} 至
+            {{ searchValues.checkoutDate }} 期间已售罄，请调整日期或联系酒店。
+          </p>
+        </div>
+
+        <ul class="room-list-view__list">
+          <li v-for="roomType in roomTypes" :key="roomType.id">
+            <RoomTypeCard
+              :room-type="roomType"
+              :detail-query="detailQuery"
+              :nights="nights"
+              :date-range="dateRange"
+            />
+          </li>
+        </ul>
+        <ElPagination
+          v-if="total > PAGE_SIZE"
+          :current-page="currentPage"
+          :page-size="PAGE_SIZE"
+          :total="total"
+          layout="prev, pager, next"
+          @update:current-page="handlePageChange"
+        />
+      </template>
     </AsyncSection>
   </div>
 </template>
@@ -312,6 +311,27 @@ onBeforeUnmount(() => {
 .room-list-view__soldout-desc {
   font-size: var(--font-size-body-sm);
   color: var(--color-text-muted);
+}
+
+.room-list-view__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+
+.room-list-view__empty-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.room-list-view__empty-desc {
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
+  max-width: 36em;
 }
 
 .room-list-view__empty-hint {

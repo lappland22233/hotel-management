@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import App from '@/App.vue'
-import { portalRoutes } from '../routes'
+import { portalRoutes } from './routes'
 
 afterEach(() => {
   vi.unstubAllEnvs()
