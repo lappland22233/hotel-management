@@ -12,10 +12,15 @@ import { addDays, countNights, nightDates } from '../../lib/date.ts'
  * - 区间**含头含尾** `[from, to]`：`from === to` 合法，只统计当天的房晚；
  *   房晚按入住日裁剪到 `nightDates(from, addDays(to, 1))`（等价于 `[from, to + 1)`），
  *   `byDate` 输出 `from` 到 `to` 的每一天（含 `to`），跨出 `to` 的预订只计到 `to` 当天；
- * - 币种：房型的 `currency` 可能不是本币，先按 `amountBase = amount / ratePerCny(currency)`
- *   折成本币（汇率表的基准币种是 CNY，`ratePerCny('CNY') = 1`），
- *   `byDate` / `byRoomType` / `totalCents` 一律是**本币分**；
- *   缺少房型币种的汇率时整单 400，绝不按 1:1 静默算错；
+ * - 币种：`currency` 是**门店本币**（`hotels.currency`）。房型的 `currency` 可能与之不同，
+ *   换算以 CNY 为中转（汇率表的基准币种是 CNY，`ratePerCny('CNY') = 1`）：
+ *   `toCny(amount, cur) = amount / ratePerCny(cur)`、
+ *   `fromCny(cny, cur) = cny * ratePerCny(cur)`，
+ *   `amountBase = fromCny(toCny(amount, 房型币种), 门店本币)`；
+ *   `byDate` / `byRoomType` / `totalCents` 一律是**门店本币分**，与 `currency` 同币种；
+ *   缺少房型币种、门店本币或 `displayCurrency` 币种的汇率时整单 400，绝不按 1:1 静默算错；
+ * - `displayCurrency` 的目标金额同样以 CNY 中转：
+ *   `converted.totalCents = round(totalCnyCents × ratePerCny(target))`，`converted.currency` 与金额同币种；
  * - `totalCents` 由 `byDate` 累加得出，`byRoomType` 与 `byDate` 同源，因此三者恒等。
  *
  * 实现上一次查出区间内的预订（`checkin_date < to + 1 AND checkout_date > from`，
@@ -131,14 +136,17 @@ function findExchangeRate(currency: string): ExchangeRateRow | undefined {
 /** 汇率表的基准币种：`ratePerCny('CNY') = 1`，自身不入库。 */
 const BASE_CURRENCY = 'CNY'
 
+/** 币种 → 「1 CNY 兑换该币种的数量」。 */
+type RatePerCny = (currency: string) => number
+
 /**
- * 房型金额折算到本币用的汇率。
+ * 建一个带缓存的汇率查找器。
  *
- * 先查缓存，再按「汇率表的基准币种 CNY 恒为 1、其它币种查汇率表」的规则取值；
+ * 规则：汇率表的基准币种 CNY 恒为 1，其它币种查汇率表；
  * 缺少某个币种的汇率时整单返回 400 并指出币种 —— 报表不允许按 1:1 静默算错。
- * 门店本币即汇率基准币种（首版所有门店都是 CNY），因此折出来的就是本币金额。
+ * 房型币种、门店本币与展示币种都走这一个查找器，缺任何一环都会在这里抛错。
  */
-function createBaseRateLookup(): (currency: string) => number {
+function createRatePerCny(): RatePerCny {
   const cache = new Map<string, number>([[BASE_CURRENCY, 1]])
   return (currency: string): number => {
     const cached = cache.get(currency)
@@ -156,6 +164,23 @@ function createBaseRateLookup(): (currency: string) => number {
     cache.set(currency, rate)
     return rate
   }
+}
+
+/**
+ * 以 CNY 为中转的通用换算。
+ *
+ * 汇率语义是「1 CNY 兑换多少目标币」，所以：
+ * - `toCny(amount, cur) = amount / ratePerCny(cur)`（外币 → CNY 用除法）；
+ * - `fromCny(cny, cur) = cny * ratePerCny(cur)`（CNY → 目标币用乘法）。
+ * 门店本币不是 CNY 时，`fromCny(toCny(amount, 房型币种), 门店本币)` 就是门店本币金额，
+ * 这样 100 USD/晚的房型在 USD 门店仍然是 100 USD，而不会被当成 CNY 再标成 USD。
+ */
+function toCny(amountCents: number, currency: string, ratePerCny: RatePerCny): number {
+  return amountCents / ratePerCny(currency)
+}
+
+function fromCny(cnyCents: number, currency: string, ratePerCny: RatePerCny): number {
+  return cnyCents * ratePerCny(currency)
 }
 
 /**
@@ -182,9 +207,13 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
   const { hotelId, from, to } = query
   assertReportRange(from, to)
 
+  // `currency` 必须是门店本币（hotels.currency），金额口径与它同币种。
   const currency = hotelCurrency(hotelId)
+  const ratePerCny = createRatePerCny()
+  // 先把门店本币的汇率解析一次：整份报表都按它计价，缺汇率要立刻 400，
+  // 不能等到「恰好有房晚」时才报错（否则空报表会静默通过）。
+  void ratePerCny(currency)
   const reservations = loadRevenueReservations(hotelId, from, to)
-  const baseRate = createBaseRateLookup()
 
   // 区间含头含尾：`from` 到 `to` 的每一天都出现在 byDate 里（无房晚的日期为 0），
   // 便于前端画连续曲线；天数上限由 assertReportRange 保证，不会展开出超大数组。
@@ -200,6 +229,9 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
   const byTypeIndex = new Map<string, RevenueByRoomType>()
   let nights = 0
   let countedReservations = 0
+  // 以 CNY 计的总金额（分），`displayCurrency` 从它再折到目标币种。
+  // 门店本币是 CNY 时它就等于 totalCents；其它本币时两者按汇率互换。
+  let totalCnyCents = 0
 
   for (const reservation of reservations) {
     // 房晚按入住日裁剪到 `[from, to]`：跨出 `to` 的只计到 `to` 当天
@@ -210,10 +242,16 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
       continue
     }
 
-    // 每房晚先折成本币分（缺汇率时抛 400），再按整数累加，保证三个口径恒等
-    const rate = baseRate(reservation.room_type_currency)
-    const amountBasePerNight = Math.round(reservation.nightly_rate_cents / rate)
+    // 每个房晚先按「房型币种 → CNY → 门店本币」折成本币分（缺汇率时抛 400），
+    // 再按整数累加，保证 byDate / byRoomType / totalCents 三个口径恒等。
+    const amountCnyPerNight = toCny(
+      reservation.nightly_rate_cents,
+      reservation.room_type_currency,
+      ratePerCny,
+    )
+    const amountBasePerNight = Math.round(fromCny(amountCnyPerNight, currency, ratePerCny))
     countedReservations += 1
+    totalCnyCents += amountCnyPerNight * billed.length
 
     const typeEntry = byTypeIndex.get(reservation.room_type_id) ?? {
       roomTypeId: reservation.room_type_id,
@@ -256,17 +294,15 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
     byRoomType,
   }
 
-  // displayCurrency 从本币再折算：amountTarget = amountBase * ratePerCny(target)。
-  // 没有该币种汇率就不返回 converted（前端提示「未设置汇率，暂按本币显示」），绝不按 1:1 换算。
+  // displayCurrency 从 CNY 再折到目标币种：amountTarget = cnyAmount * ratePerCny(target)。
+  // 缺少该币种的汇率时整单 400（与房型币种、门店本币缺汇率一致），
+  // 绝不返回一个币种与金额不匹配的 converted。
   if (query.displayCurrency !== undefined) {
-    const rate = findExchangeRate(query.displayCurrency)
-    if (rate !== undefined) {
-      const ratePerCny = truncateRatePerCny(rate.rate_micro)
-      report.converted = {
-        currency: rate.currency,
-        ratePerCny,
-        totalCents: Math.round(totalCents * ratePerCny),
-      }
+    const targetRatePerCny = ratePerCny(query.displayCurrency)
+    report.converted = {
+      currency: query.displayCurrency,
+      ratePerCny: targetRatePerCny,
+      totalCents: Math.round(totalCnyCents * targetRatePerCny),
     }
   }
 
@@ -276,10 +312,12 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
 /**
  * 报表 CSV：单个文件，先「按日」明细（`from` 到 `to` 含尾，逐日一行），
  * 空行后「按房型」明细，再空行后汇总。
- * 金额是**门店本币**整数分（已按汇率折算），输出为元并固定两位小数，表头注明本币。
+ * 金额是**门店本币**整数分（已按汇率折算），输出为元并固定两位小数，表头注明本币：
+ * 本币为 CNY 时沿用「金额（本币元）」，其它本币写成「金额（USD 元）」这类明确文案。
  */
 export function revenueReportCsv(report: RevenueReport): string {
-  const amountHeader = '金额（本币元）'
+  const amountHeader =
+    report.currency === BASE_CURRENCY ? '金额（本币元）' : `金额（${report.currency} 元）`
   const rows: Array<Array<string | number>> = [
     ['日期', '房晚数', amountHeader],
     ...report.byDate.map((entry) => [entry.date, entry.nights, centsToYuan(entry.amountCents)]),

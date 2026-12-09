@@ -46,6 +46,11 @@ let transactionDepth = 0
  *
  * 支持嵌套：已有外层事务时内层不再 BEGIN，直接执行回调，
  * 提交与回滚都由最外层负责，因此任一深层抛错会让整笔事务回滚。
+ *
+ * **先取锁再计数**：`transactionDepth += 1` 必须放在 `BEGIN IMMEDIATE` 成功之后。
+ * BEGIN 可能因写锁冲突（SQLITE_BUSY）直接抛错，此时并没有进入事务；
+ * 若先加计数，失败后深度永久 > 0，后续所有调用都会误走「内层」分支，
+ * 既不 BEGIN 也不 COMMIT/ROLLBACK，中途抛错时已写入的数据会残留。
  */
 export function withTransaction<T>(work: (db: DatabaseSync) => T): T {
   const db = getDb()
@@ -55,8 +60,8 @@ export function withTransaction<T>(work: (db: DatabaseSync) => T): T {
     return work(db)
   }
 
-  transactionDepth += 1
   db.exec('BEGIN IMMEDIATE')
+  transactionDepth += 1
   try {
     const result = work(db)
     db.exec('COMMIT')

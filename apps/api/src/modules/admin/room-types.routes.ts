@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { requirePermission } from '../../http/auth.ts'
 import { errors } from '../../http/errors.ts'
-import { resolveHotelId } from '../../http/scope.ts'
+import { resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb } from '../../db/index.ts'
 import { nowIso } from '../../lib/date.ts'
@@ -123,7 +123,7 @@ adminRoomTypesRouter.get('/room-types', requirePermission('roomType:view'), (req
 
 adminRoomTypesRouter.post('/room-types', requirePermission('roomType:manage'), (req, res) => {
   const input = parseWith(createRoomTypeSchema, req.body)
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   if (roomTypeNameTaken(input.name, hotelId)) {
     throw errors.duplicateResource('房型名称已存在')
   }
@@ -160,7 +160,7 @@ adminRoomTypesRouter.patch(
   (req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
     const input = parseWith(updateRoomTypeSchema, req.body)
-    const hotelId = resolveHotelId(res, req)
+    const hotelId = resolveWritableHotelId(res, req)
     const existing = loadRoomType(id, hotelId)
 
     if (
@@ -227,7 +227,7 @@ adminRoomTypesRouter.get('/room-types/export', requirePermission('roomType:view'
  */
 adminRoomTypesRouter.post('/room-types/import', requirePermission('roomType:manage'), (req, res) => {
   const input = parseWith(importBodySchema, req.body, '请检查导入内容')
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   const parsed = parseRoomTypeCsv(input.content)
   const result: ImportResult = importRoomTypes(hotelId, parsed, input.dryRun ?? false)
   res.json(result)

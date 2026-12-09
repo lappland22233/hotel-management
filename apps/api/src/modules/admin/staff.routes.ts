@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { deleteStaffSessions, getAuth, requirePermission } from '../../http/auth.ts'
 import { errors } from '../../http/errors.ts'
-import { resolveHotelId } from '../../http/scope.ts'
+import { assertHotelWritable, resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
 import { findHotel } from '../../db/hotels.ts'
@@ -183,7 +183,7 @@ adminStaffRouter.get('/staff', requirePermission('staff:view'), (req, res) => {
 adminStaffRouter.post('/staff', requirePermission('staff:manage'), (req, res) => {
   const auth = getAuth(res)
   const input = parseWith(createStaffSchema, req.body, '请检查员工信息')
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   assertCanManageRole(auth.staff.role, input.role)
   if (usernameTaken(input.username, hotelId)) {
     throw errors.duplicateResource('账号已存在')
@@ -215,7 +215,7 @@ adminStaffRouter.patch('/staff/:id', requirePermission('staff:manage'), (req, re
   const auth = getAuth(res)
   const { id } = parseWith(idParamsSchema, req.params)
   const input = parseWith(updateStaffSchema, req.body, '请检查员工信息')
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   // 只能在本次门店范围内找到目标员工：经理无法改动其它门店的账号，
   // 员工的门店归属不随 PATCH 改变（跨店调动留待专门接口）。
   const existing = loadStaff(id, hotelId)
@@ -281,6 +281,8 @@ adminStaffRouter.post('/staff/invites', requirePermission('staff:manage'), (req,
   // 与创建员工的边界一致：经理不能签发 ops_admin 邀请（403 FORBIDDEN）
   assertCanManageRole(auth.staff.role, input.role)
   const hotelId = resolveInviteHotelId(auth.staff.role, auth.staff.hotelId, input.hotelId)
+  // 签发邀请码是写操作：停用门店不能再新增员工
+  assertHotelWritable(hotelId)
 
   const code = randomBytes(24).toString('base64url')
   const createdAt = new Date()

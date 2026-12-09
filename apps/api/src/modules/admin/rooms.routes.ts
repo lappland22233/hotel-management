@@ -4,10 +4,10 @@ import { z } from 'zod'
 
 import { requirePermission } from '../../http/auth.ts'
 import { errors } from '../../http/errors.ts'
-import { resolveHotelId } from '../../http/scope.ts'
+import { resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
-import { nowIso } from '../../lib/date.ts'
+import { nightDates, nowIso } from '../../lib/date.ts'
 import { countUsableRooms } from '../shared/availability.ts'
 import { toRoom } from '../shared/mappers.ts'
 import type { RoomRow } from '../shared/mappers.ts'
@@ -73,34 +73,75 @@ function activeRoomReservationCount(roomId: string): number {
 }
 
 /**
- * 该房型「未完成且未绑定房间」的预订数（`reserved` 且 `room_id IS NULL`）。
- * 这些预订已占用可售库存但还没分房，停用/维修房间必须保证它们仍能入住。
+ * 该房型在本门店的所有活跃预订（`reserved` / `checked_in`）。
+ * `room_id` 非空表示已经分房（占用了那间房的当晚），为空表示还没分房但已售出库存。
+ * 停用/维修房间必须同时照顾这两类：已分房的占用 × 未分房的待安置。
  */
-function unassignedReservedCount(roomTypeId: string): number {
-  const row = getDb()
+interface ActiveReservationRow {
+  id: string
+  room_id: string | null
+  checkin_date: string
+  checkout_date: string
+}
+
+function loadActiveReservations(roomTypeId: string, hotelId: string): ActiveReservationRow[] {
+  return getDb()
     .prepare(
-      `SELECT COUNT(*) AS count FROM reservations
-        WHERE room_type_id = ? AND status = 'reserved' AND room_id IS NULL`,
+      `SELECT id, room_id, checkin_date, checkout_date FROM reservations
+        WHERE room_type_id = ? AND hotel_id = ?
+          AND status IN ('reserved', 'checked_in')
+        ORDER BY checkin_date ASC, id ASC`,
     )
-    .get(roomTypeId) as { count: number }
-  return row.count
+    .all(roomTypeId, hotelId) as unknown as ActiveReservationRow[]
 }
 
 /**
- * 停用或置维修后，该房型剩余可售房量是否还够安置未分房的预订。
- * 不够时说明这一步会把已售出的库存变成住不进去的房间，按 409 拒绝。
+ * 停用或置维修后，该房型**逐晚**的可售房量是否还够安置区间内的活跃预订。
+ *
+ * 只比较总数会漏掉两类问题，因此这里按房晚展开：
+ * - 已分房的预订（含 `checked_in`）同样占用当晚的一间房，必须计入需求，
+ *   否则「A 已入住、B 有待入住预订」时把 B 置维修会被放行，B 的客人反而无房；
+ * - 两笔日期不重叠的预订不能当成同时占用，否则会误拒合法的停用操作。
+ *
+ * 供给 = 变更后该房型的可用房量（`enabled = 1 AND maintenance = 0` 且排除本次变更的房间）；
+ * 需求 = 该晚重叠的活跃预订数；只要有一晚 `需求 > 供给` 就 409，并指出具体日期。
+ * 不逐一匹配具体房间（数量够即可），已绑定本房间的预订由调用方先拦截。
  */
 function assertUsableRoomsRemainAfterChange(
   roomTypeId: string,
   roomId: string,
   hotelId: string,
 ): void {
-  const remaining = countUsableRooms(roomTypeId, hotelId, roomId)
-  const pending = unassignedReservedCount(roomTypeId)
-  if (remaining < pending) {
-    throw errors.invalidState(
-      '该房型剩余可用房量不足，停用或置维修会导致已售出的库存无法入住，请先处理未分房的预订',
-    )
+  const reservations = loadActiveReservations(roomTypeId, hotelId)
+  if (reservations.length === 0) {
+    return
+  }
+
+  // 受影响区间取所有活跃预订的 [min(入住日), max(离店日))
+  let from = reservations[0]!.checkin_date
+  let to = reservations[0]!.checkout_date
+  for (const reservation of reservations) {
+    if (reservation.checkin_date < from) {
+      from = reservation.checkin_date
+    }
+    if (reservation.checkout_date > to) {
+      to = reservation.checkout_date
+    }
+  }
+
+  const supply = countUsableRooms(roomTypeId, hotelId, roomId)
+  for (const night of nightDates(from, to)) {
+    let demand = 0
+    for (const reservation of reservations) {
+      if (reservation.checkin_date <= night && night < reservation.checkout_date) {
+        demand += 1
+      }
+    }
+    if (demand > supply) {
+      throw errors.invalidState(
+        `${night} 当晚该房型可用房量不足（库存不足），停用或置维修会导致已售出的预订无法入住，请先处理该房型的预订`,
+      )
+    }
   }
 }
 
@@ -129,7 +170,7 @@ adminRoomsRouter.get('/rooms', requirePermission('room:view'), (req, res) => {
 
 adminRoomsRouter.post('/rooms', requirePermission('room:manage'), (req, res) => {
   const input = parseWith(createRoomSchema, req.body)
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   assertRoomTypeExists(input.roomTypeId, hotelId)
   if (roomNumberTaken(input.roomNumber, hotelId)) {
     throw errors.duplicateResource('房号已存在')
@@ -160,7 +201,7 @@ adminRoomsRouter.post('/rooms', requirePermission('room:manage'), (req, res) => 
 adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res) => {
   const { id } = parseWith(idParamsSchema, req.params)
   const input = parseWith(updateRoomSchema, req.body)
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   const existing = loadRoom(id, hotelId)
 
   if (input.roomTypeId !== undefined) {
@@ -185,7 +226,8 @@ adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res
     throw errors.invalidState('该房间仍有未完成的预订或入住，不能置为维修')
   }
 
-  // 停用或置维修会让该房间退出可售库存：变更后剩余可用房量不足以安置未分房的预订时拒绝，
+  // 停用或置维修会让该房间退出可售库存：逐晚校验变更后该房型的可用房量，
+  // 不足以安置区间内的活跃预订（含已分房的占用）时按 409 拒绝，
   // 避免已售出的库存变成住不进去的房间（已绑定该房间的活跃预订由上面的检查拦截）。
   const nextEnabled = input.enabled ?? (existing.enabled === 1)
   const nextMaintenance = input.maintenance ?? (existing.maintenance === 1)
@@ -217,7 +259,7 @@ adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res
 
 adminRoomsRouter.post('/rooms/:id/mark-clean', requirePermission('room:clean'), (req, res) => {
   const { id } = parseWith(idParamsSchema, req.params)
-  const hotelId = resolveHotelId(res, req)
+  const hotelId = resolveWritableHotelId(res, req)
   const existing = loadRoom(id, hotelId)
   if (existing.cleaning_status !== 'clean') {
     getDb()

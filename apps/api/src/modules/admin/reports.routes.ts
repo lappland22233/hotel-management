@@ -19,7 +19,7 @@ const revenueQueryShape = {
   ...hotelScopeShape,
   from: localDateSchema,
   to: localDateSchema,
-  /** 展示币种；只有存在汇率时才返回 converted，绝不按 1:1 换算。 */
+  /** 展示币种；缺该币种汇率时整单 400（见 reports.service），绝不按 1:1 换算。 */
   displayCurrency: currencySchema.optional(),
 }
 

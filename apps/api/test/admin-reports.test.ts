@@ -416,13 +416,20 @@ describe('营收报表与导出', () => {
     assert.equal(report.totalCents, 292_000)
   })
 
-  test('displayCurrency=GBP 无汇率时不返回 converted，也不按 1:1 折算', async () => {
-    const response = await manager.request<RevenueReport>('GET', '/admin/reports/revenue', {
+  test('displayCurrency 缺汇率时整单 400，不再静默省略 converted', async () => {
+    // 新口径：目标币种缺汇率与房型币种/门店本币缺汇率同等对待，一律 400，
+    // 避免返回一个「币种与金额对不上」的报表。
+    const response = await manager.request<ErrorBody>('GET', '/admin/reports/revenue', {
       query: `from=${day(W1_START)}&to=${day(W1_END)}&displayCurrency=GBP`,
     })
-    assert.equal(response.status, 200)
-    assert.equal('converted' in response.body, false)
-    assert.equal(response.body.totalCents, 292_000)
+    assert.equal(response.status, 400)
+    assert.equal(response.body.code, 'VALIDATION_ERROR')
+    assert.match(response.body.message, /GBP/, 'message 要指出缺失的币种')
+
+    // 不带 displayCurrency 时本币口径完全不受影响
+    const report = await revenue(`from=${day(W1_START)}&to=${day(W1_END)}`)
+    assert.equal(report.totalCents, 292_000)
+    assert.equal('converted' in report, false)
   })
 
   test('报表按门店隔离，且需要 report:view 权限', async () => {

@@ -275,6 +275,7 @@ interface AuditLog {
 
 - `room_types`、`rooms`、`reservations`、`staff` 均带 `hotelId`。普通员工的所有查询与写入自动限定为所属酒店，跨店资源一律返回 404（不泄露存在性）。
 - 管理接口统一接受可选查询参数 `hotelId`：`ops_admin` 用它切换门店；其他角色传入会被忽略并按本店处理。
+- 停用的门店（`enabled: false`）不能再接单：公开房型查询、`GET /public/hotels` 都不返回它；指向停用门店的 `hotelId` 在管理查询与 `POST /admin/reservations` 等写接口上一律 404 `NOT_FOUND`（`ops_admin` 可以读取其历史数据用于对账，但不能新建预订/房型/房间）。`hotel:manage` 的门店详情与编辑仍可用于重新启用。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
 - 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`：省略且同名账号存在于多家门店时返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）；提供 `hotelId` 时只在该门店校验，账号不存在仍返回 401 `INVALID_CREDENTIALS`，不泄露账号分布。
 
@@ -335,7 +336,7 @@ interface RevenueReport {
   totalCents: number
   byDate: Array<{ date: string; nights: number; amountCents: number }>
   byRoomType: Array<{ roomTypeId: string; roomTypeName: string; nights: number; amountCents: number }>
-  /** 指定 displayCurrency 且存在汇率时返回 */
+  /** 指定 displayCurrency 时返回；缺该币种汇率则整单 400，不返回半成品 */
   converted?: { currency: string; ratePerCny: number; totalCents: number }
 }
 ```
@@ -347,8 +348,9 @@ interface RevenueReport {
 
 - 收入口径：`reserved`、`checked_in`、`checked_out` 的预订按房晚计入；`cancelled` 不计。每个房晚的金额取该房型当前的 `nightlyRateCents`，区间按入住日裁剪到 `[from, to]`（含尾：`to` 当天计入，跨出 `to` 的预订只计到 `to` 当天）。
 - `byDate` 输出 `from` 到 `to` 的每一天（含 `to`）；`from === to` 合法，返回当天数据。
-- **币种折算**：房型的 `currency` 可能不同于门店本币。计算时先将每笔金额折算到本币：`amountBase = amount / ratePerCny(currency)`，其中 `ratePerCny('CNY') = 1`；`byDate`、`byRoomType`、`totalCents` 一律是**本币分**。`displayCurrency` 再按 `amountTarget = amountBase * ratePerCny(target)` 从本币换算。
-- 若某房型币种缺少汇率，不得按 1:1 计入：整个报表返回 400 `VALIDATION_ERROR`，`message` 指出缺失的币种；不允许静默算错。
+- **币种折算**：`currency` 是**门店本币**（`Hotel.currency`）。房型的 `currency` 可能与之不同，计算时先把每笔金额折到门店本币：`amountBase = amount × ratePerCny(本币) / ratePerCny(房型币种)`，其中 `ratePerCny('CNY') = 1` 且其他币种以 CNY 为基准；若门店本币不是 CNY，则先按 CNY 中转再折到本币。`byDate`、`byRoomType`、`totalCents` 一律是**门店本币分**，并且 `currency` 字段必须与金额一致。`displayCurrency` 再按 `amountTarget = amountBase × ratePerCny(target) / ratePerCny(本币)` 换算，`converted.currency` 与 `converted.totalCents` 必须同币种。
+- 若某房型币种、门店本币或 `displayCurrency` 币种缺少汇率，不得按 1:1 计入：整个报表返回 400 `VALIDATION_ERROR`，`message` 指出缺失的币种；不允许静默算错，也不返回「币种与金额不一致」的 `converted`。
+- 导出 CSV 的金额列同样按门店本币：本币为 `CNY` 时表头为「金额（本币元）」，其它本币写成「金额（USD 元）」这类明确文案。
 - `totalCents = byDate` 之和 = `byRoomType` 之和；`nights` 为房晚数，不是间夜单价。
 - 起始日晚于截止日返回 400；区间含首尾超过 366 天返回 400（含首尾 366 天合法，367 天不合法）。
 

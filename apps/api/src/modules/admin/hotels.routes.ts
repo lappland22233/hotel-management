@@ -117,6 +117,9 @@ adminHotelsRouter.post('/hotels', requirePermission('hotel:manage'), (req, res) 
  *
  * 修改 `currency` 只影响之后录入的金额（入库金额始终是录入时的门店本币整数分），
  * 已有预订、报表与历史账单不会按新币种回溯换算。
+ *
+ * 这里刻意**不做** `resolveWritableHotelId` 的停用校验：停用的门店必须还能被编辑，
+ * 否则一旦停用就无法重新启用（其余写接口都要求门店处于启用状态）。
  */
 adminHotelsRouter.patch('/hotels/:id', requirePermission('hotel:manage'), (req, res) => {
   const { id } = parseWith(idParamsSchema, req.params)

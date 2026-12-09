@@ -12,7 +12,7 @@ import {
   saveIdempotent,
 } from '../../http/idempotency.ts'
 import { parseWith } from '../../http/validation.ts'
-import { resolveHotelId } from '../../http/scope.ts'
+import { resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { withTransaction } from '../../db/index.ts'
 import {
   cancelReservation,
@@ -75,8 +75,8 @@ interface IdempotentOutcome {
  * 同员工 + 同门店 + 方法 + 路径 + 键且内容一致时原样回放原状态码与响应体；
  * 内容不同由 findIdempotent 抛出 409 IDEMPOTENCY_CONFLICT；只缓存 2xx 成功响应。
  *
- * 门店作用域用 resolveHotelId 解析（ops_admin 带 hotelId 时按该店，其他角色按本店），
- * 因此切店后同一个键不会回放另一家门店的旧结果。
+ * 门店作用域用 resolveWritableHotelId 解析（ops_admin 带 hotelId 时按该店，其他角色按本店；
+ * 停用门店一律 404），因此切店后同一个键不会回放另一家门店的旧结果。
  *
  * 业务写入与幂等记录必须在同一个事务里提交：handler 内部的 withTransaction 是嵌套调用，
  * 由这里的 withTransaction 统一提交。幂等记录写失败时整笔回滚，
@@ -91,7 +91,8 @@ function idempotentAction(
       const path = idempotencyPath(req)
       const hash = requestHash(req.body ?? null)
       const staffId = getAuth(res).staff.id
-      const hotelId = resolveHotelId(res, req)
+      // 写动作：停用门店一律 404（读接口仍可查历史数据用于对账）
+      const hotelId = resolveWritableHotelId(res, req)
 
       const replayed = findIdempotent(staffId, hotelId, req.method, path, key, hash)
       if (replayed) {
@@ -169,7 +170,7 @@ adminReservationsRouter.post(
   requirePermission('reservation:manage'),
   idempotentAction((req, res) => {
     const input = parseWith(reservationInputSchema, req.body)
-    return { status: 201, body: createReservation(input, resolveHotelId(res, req)) }
+    return { status: 201, body: createReservation(input, resolveWritableHotelId(res, req)) }
   }),
 )
 
@@ -179,7 +180,7 @@ adminReservationsRouter.patch(
   (req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
     const patch = parseWith(updateReservationSchema, req.body)
-    res.json(updateReservation(id, patch, resolveHotelId(res, req)))
+    res.json(updateReservation(id, patch, resolveWritableHotelId(res, req)))
   },
 )
 
@@ -188,7 +189,7 @@ adminReservationsRouter.post(
   requirePermission('reservation:manage'),
   idempotentAction((req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
-    return { status: 200, body: cancelReservation(id, resolveHotelId(res, req)) }
+    return { status: 200, body: cancelReservation(id, resolveWritableHotelId(res, req)) }
   }),
 )
 
@@ -200,7 +201,7 @@ adminReservationsRouter.post(
     const input = parseWith(checkInSchema, req.body)
     return {
       status: 200,
-      body: checkIn(id, input.roomId, getAuth(res).staff.id, resolveHotelId(res, req)),
+      body: checkIn(id, input.roomId, getAuth(res).staff.id, resolveWritableHotelId(res, req)),
     }
   }),
 )
@@ -210,6 +211,9 @@ adminReservationsRouter.post(
   requirePermission('reservation:operate'),
   idempotentAction((req, res) => {
     const { id } = parseWith(idParamsSchema, req.params)
-    return { status: 200, body: checkOut(id, getAuth(res).staff.id, resolveHotelId(res, req)) }
+    return {
+      status: 200,
+      body: checkOut(id, getAuth(res).staff.id, resolveWritableHotelId(res, req)),
+    }
   }),
 )
