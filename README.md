@@ -79,7 +79,7 @@ apps/
 
 - 前端使用 Vue 3、Vite、Vue Router、Element Plus 和 TypeScript，单文件组件统一使用 `<script setup lang="ts">`。后端使用 Node.js 和 TypeScript。项目初始化时统一固定 Node.js LTS 主版本，提交包管理器锁文件。
 - TypeScript 开启 `strict`。外部输入在边界处校验，跨模块调用以明确的请求和响应类型约定。使用 ESLint、Prettier 和 `vue-tsc`。代码标识符用英文，变量和函数用 `camelCase`，组件和类型用 `PascalCase`，目录和 URL 用 `kebab-case`。
-- API 统一使用 `/api/v1`，公开房型查询、认证及管理操作分别归属 `/public`、`/auth` 和 `/admin`。分页列表统一返回 `{ items, total, page, pageSize }`。错误响应包含稳定的 `code` 和可展示的 `message`，字段校验错误可附 `fieldErrors`。统一处理 401、403 和 409，库存或房态冲突返回 409。
+- API 统一使用 `/api/v1`，公开房型查询、认证及管理操作分别归属 `/public`、`/auth` 和 `/admin`。分页列表统一返回 `{ items, total, page, pageSize }`。错误响应包含稳定的 `code` 和可展示的 `message`，字段校验错误可附 `fieldErrors`。统一处理 401、403 和 409，库存或房态冲突返回 409。 [查看 API 规范](apps/api/API.md)。
 - 入住日、离店日按酒店当地日期使用 `YYYY-MM-DD`，房晚按入住日包含、离店日不包含计算。操作时间采用带时区的 ISO 8601 时间戳。金额使用整数分和明确币种。
 - 门户组和登录组提供页面所需的数据、交互及错误反馈要求，管理后台组据此制定并维护 API 契约。各组先对齐路由、请求和响应字段、权限要求及错误码，再并行开发。接口未就绪时，前端使用符合契约的模拟数据，联调时切换为真实 API。
 
