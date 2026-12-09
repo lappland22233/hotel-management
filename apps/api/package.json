@@ -1,0 +1,28 @@
+{
+  "name": "hotel-management-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/server.ts",
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "migrate": "node --disable-warning=ExperimentalWarning src/db/migrate.ts",
+    "seed": "node --disable-warning=ExperimentalWarning src/db/seed.ts",
+    "type-check": "tsc --noEmit",
+    "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.3",
+    "@types/node": "^24.10.1",
+    "typescript": "~5.9.3"
+  }
+}

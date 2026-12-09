@@ -118,7 +118,7 @@ interface PublicRoomType {
 | `POST /auth/logout` | 有效会话 Cookie 和 `X-CSRF-Token`，无请求体 | 204，注销服务端会话并清除 Cookie |
 
 ```ts
-type StaffRole = 'front_desk' | 'manager'
+type StaffRole = 'housekeeping' | 'room_attendant' | 'front_desk' | 'manager' | 'ops_admin'
 
 interface Session {
   user: {
@@ -137,28 +137,29 @@ interface Session {
 
 ## 管理后台
 
-「双方」代表 `front_desk` 和 `manager`。表中 `Page<T>` 的接口均接受通用分页字段。枚举和对象类型见下文。
+「全部员工」代表五种角色。`room:*` 权限归保洁、客房服务员、前台、经理与运维管理员；`reservation:*` 归前台、经理与运维管理员；`staff:*` 归经理（仅业务角色）与运维管理员。角色与权限矩阵见 [角色与权限矩阵](../../docs/roles-and-permissions.md)。表中 `Page<T>` 的接口均接受通用分页字段。枚举和对象类型见下文。
 
 | 方法与路径 | 权限 | 附加参数或请求体 | 成功响应 |
 | --- | --- | --- | --- |
-| `GET /admin/room-status` | 双方 | 必填 `date`，可选 `roomTypeId`、`floor`、`status` | 200 `Page<RoomStatusItem>` |
-| `GET /admin/room-types` | 双方 | 分页 | 200 `Page<AdminRoomType>` |
-| `POST /admin/room-types` | 经理 | `RoomTypeInput` | 201 `AdminRoomType` |
-| `PATCH /admin/room-types/:id` | 经理 | `Partial<RoomTypeInput>` | 200 `AdminRoomType` |
-| `GET /admin/rooms` | 双方 | 分页 | 200 `Page<Room>` |
-| `POST /admin/rooms` | 经理 | `RoomInput` | 201 `Room` |
-| `PATCH /admin/rooms/:id` | 经理 | `Partial<RoomInput>` | 200 `Room` |
-| `POST /admin/rooms/:id/mark-clean` | 双方 | 无请求体 | 200 `Room` |
-| `GET /admin/reservations` | 双方 | 可选 `status`、`checkinDateFrom`、`checkinDateTo` | 200 `Page<ReservationSummary>` |
-| `POST /admin/reservations` | 双方 | `ReservationInput` | 201 `Reservation` |
-| `GET /admin/reservations/:id` | 双方 | 路径 ID | 200 `Reservation` |
-| `PATCH /admin/reservations/:id` | 双方 | `Partial<ReservationInput>` | 200 `Reservation` |
-| `POST /admin/reservations/:id/cancel` | 双方 | 无请求体 | 200 `Reservation` |
-| `POST /admin/reservations/:id/check-in` | 双方 | `{ roomId: string }` | 200 `Reservation` |
-| `POST /admin/reservations/:id/check-out` | 双方 | 无请求体 | 200 `Reservation` |
-| `GET /admin/staff` | 经理 | 分页 | 200 `Page<Staff>` |
-| `POST /admin/staff` | 经理 | `StaffInput` | 201 `Staff` |
-| `PATCH /admin/staff/:id` | 经理 | `Partial<StaffInput>` | 200 `Staff` |
+| `GET /admin/room-status` | 全部员工 | 必填 `date`，可选 `roomTypeId`、`floor`、`status` | 200 `Page<RoomStatusItem>` |
+| `GET /admin/room-types` | 全部员工 | 分页 | 200 `Page<AdminRoomType>` |
+| `POST /admin/room-types` | 经理、运维 | `RoomTypeInput` | 201 `AdminRoomType` |
+| `PATCH /admin/room-types/:id` | 经理、运维 | `Partial<RoomTypeInput>` | 200 `AdminRoomType` |
+| `GET /admin/rooms` | 全部员工 | 分页 | 200 `Page<Room>` |
+| `POST /admin/rooms` | 经理、运维 | `RoomInput` | 201 `Room` |
+| `PATCH /admin/rooms/:id` | 经理、运维 | `Partial<RoomInput>` | 200 `Room` |
+| `POST /admin/rooms/:id/mark-clean` | 全部员工 | 无请求体 | 200 `Room` |
+| `GET /admin/reservations` | 前台、经理、运维 | 可选 `status`、`checkinDateFrom`、`checkinDateTo` | 200 `Page<ReservationSummary>` |
+| `POST /admin/reservations` | 前台、经理、运维 | `ReservationInput` | 201 `Reservation` |
+| `GET /admin/reservations/:id` | 前台、经理、运维 | 路径 ID | 200 `Reservation` |
+| `PATCH /admin/reservations/:id` | 前台、经理、运维 | `Partial<ReservationInput>` | 200 `Reservation` |
+| `POST /admin/reservations/:id/cancel` | 前台、经理、运维 | 无请求体 | 200 `Reservation` |
+| `POST /admin/reservations/:id/check-in` | 前台、经理、运维 | `{ roomId: string }` | 200 `Reservation` |
+| `POST /admin/reservations/:id/check-out` | 前台、经理、运维 | 无请求体 | 200 `Reservation` |
+| `GET /admin/staff` | 经理、运维 | 分页 | 200 `Page<Staff>` |
+| `POST /admin/staff` | 经理、运维 | `StaffInput` | 201 `Staff` |
+| `PATCH /admin/staff/:id` | 经理、运维 | `Partial<StaffInput>` | 200 `Staff` |
+| `GET /admin/audit-logs` | 经理、运维 | 可选 `dateFrom`、`dateTo`、`actorId`、`resourceType`，可加分页 | 200 `Page<AuditLog>` |
 
 以下 `date`、`checkinDateFrom`、`checkinDateTo` 使用 `YYYY-MM-DD`。预订列表的起止过滤均含边界，可独立提供，起始日晚于截止日时返回 400。`floor` 为非空字符串，以支持 `B1` 等楼层标记。`roomTypeId` 为字符串。状态筛选采用对应资源枚举。
 
@@ -236,7 +237,30 @@ type Staff = Session['user'] & { enabled: boolean }
 type StaffInput = Omit<Staff, 'id'> & { password: string }
 ```
 
-账号唯一。密码只接收于写请求，员工响应始终省略密码及哈希。账号停用后已有会话失效。管理后台组同步维护权限校验和可供前端联调的演示角色数据。
+账号唯一。密码只接收于写请求，员工响应始终省略密码及哈希。账号停用后已有会话失效。管理后台组同步维护权限校验和可供前端联调的演示角色数据。经理只能查看和修改业务角色（`housekeeping`、`room_attendant`、`front_desk`、`manager`），不能创建、修改或提权为 `ops_admin`；`ops_admin` 拥有兜底的全部权限，仅能由 `ops_admin` 管理。
+
+### 审计日志
+
+```ts
+interface AuditLog {
+  id: string
+  actorId: string
+  actorUsername: string
+  actorRole: StaffRole
+  action: string
+  resourceType: string
+  resourceId: string | null
+  method: string
+  path: string
+  statusCode: number
+  detail: Record<string, unknown> | null
+  createdAt: string
+}
+```
+
+- 只记录管理后台的**成功写操作**（非 `GET`/`HEAD` 且状态码小于 400），用于交叉审计与故障追溯；登录、退出与凭据操作不记入。
+- `detail` 是请求体快照，写入前递归剔除键名包含 `password` 的字段，可对经理展示。幂等回放的请求不重复记录。
+- `dateFrom`、`dateTo` 比较 `createdAt` 的日期部分，均含边界，起始日晚于截止日返回 400。`resourceType` 取路径中 `/admin/` 后的第一段（如 `reservations`）。
 
 ## 联调验收
 
