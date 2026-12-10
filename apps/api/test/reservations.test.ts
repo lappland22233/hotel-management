@@ -104,16 +104,27 @@ describe('预订全流程与状态机', () => {
 
   /**
    * 取一间该房型下可入住、且在看板上确实空闲的房间。
-   * 除了启用/未维修/已清洁，还要排除看板上 non-available 的房间：
-   * 前一位客人到期未退房时该房间在入住日仍显示 occupied，不能被挑去办理新入住。
+   * 除了启用/未维修/已清洁，还要排除看板上 non-available 的房间。
+   *
+   * 看板按**实际占用窗口**判断入住中（提前入住从今天起算），同一间房在「查询日」空闲、
+   * 但今天还住着人时仍不能办理入住（`hasOccupyingStay` 与日期无关）。这里的用例都在
+   * 「今天」就办理入住，所以必须同时要求 `stayDate` 与今天都空闲，否则会挑到在住房间。
    */
   async function findCleanRoom(roomTypeId: string, stayDate: string): Promise<Room> {
-    const [rooms, board] = await Promise.all([
+    const [rooms, board, todayBoard] = await Promise.all([
       listAll<Room>('/admin/rooms'),
       listAll<RoomStatusItem>('/admin/room-status', `date=${stayDate}&pageSize=100`),
+      stayDate === today
+        ? undefined
+        : listAll<RoomStatusItem>('/admin/room-status', `date=${today}&pageSize=100`),
     ])
     const idleRoomIds = new Set(
       board.items.filter((item) => item.status === 'available').map((item) => item.roomId),
+    )
+    const freeNowIds = new Set(
+      (todayBoard?.items ?? board.items)
+        .filter((item) => item.status === 'available')
+        .map((item) => item.roomId),
     )
     const room = rooms.items.find(
       (item) =>
@@ -121,7 +132,8 @@ describe('预订全流程与状态机', () => {
         item.enabled &&
         !item.maintenance &&
         item.cleaningStatus === 'clean' &&
-        idleRoomIds.has(item.id),
+        idleRoomIds.has(item.id) &&
+        freeNowIds.has(item.id),
     )
     assert.ok(room, `未找到 ${roomTypeId} 的可入住房间`)
     return room
@@ -547,8 +559,20 @@ describe('预订全流程与状态机', () => {
     })
     assert.equal(next.status, 201)
 
-    // 上一位到期未退房，看板在该日仍应显示入住中
-    assert.equal(await roomStatusOn(nextCheckinDate(), room.id), 'occupied')
+    // 看板按**实际占用窗口**判断入住中：上一位住客已入住且未退房，
+    // 实际窗口是 [今天, 计划离店日)，所以「今天」与计划区间内的房晚都显示入住中。
+    // 计划离店日当天（nextCheckinDate）不在窗口内，属于正常的房晚交接日。
+    assert.equal(await roomStatusOn(today, room.id), 'occupied')
+    assert.notEqual(
+      await roomStatusOn(overdueCheckoutDate(), room.id),
+      'occupied',
+      '计划离店日不在实际占用窗口内，属于房晚交接日',
+    )
+    assert.equal(
+      await roomStatusOn(day(111), room.id),
+      'occupied',
+      '计划离店日的前一晚（day(112) 的前一天）仍是在住',
+    )
 
     const blocked = await staff.request<ErrorBody>(
       'POST',
@@ -584,8 +608,9 @@ describe('预订全流程与状态机', () => {
     assert.equal(checkOut.status, 200)
     assert.equal(checkOut.body.status, 'checked_out')
 
-    // 退房后看板不再显示入住中
-    assert.notEqual(await roomStatusOn(nextCheckinDate(), overdueRoomId), 'occupied')
+    // 退房后看板不再显示入住中（窗口已结束，房间转待清洁）
+    assert.notEqual(await roomStatusOn(today, overdueRoomId), 'occupied')
+    assert.equal(await roomStatusOn(today, overdueRoomId), 'needs_cleaning')
 
     const cleaned = await staff.request<Room>('POST', `/admin/rooms/${overdueRoomId}/mark-clean`)
     assert.equal(cleaned.status, 200)
