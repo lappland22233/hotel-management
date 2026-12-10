@@ -6,6 +6,7 @@ import { config } from './config.ts'
 import { errorHandler, notFoundHandler } from './http/errors.ts'
 import { adminRouter } from './modules/admin/index.ts'
 import { authRouter } from './modules/auth/auth.routes.ts'
+import { publicHotelsRouter } from './modules/public/hotels.routes.ts'
 import { publicRoomTypesRouter } from './modules/public/room-types.routes.ts'
 
 const API_PREFIX = '/api/v1'
@@ -30,10 +31,16 @@ export function createApp(): Express {
     next()
   })
 
-  app.use(express.json({ limit: '100kb' }))
+  /**
+   * 请求体上限 1mb。
+   * 房型导入（POST /admin/room-types/import）承载整份 CSV：单次最多 500 行，
+   * 描述上限 1000 字，正常文件约 0.5mb，留一倍余量；其余接口的请求体远小于此。
+   */
+  app.use(express.json({ limit: '1mb' }))
   app.use(cookieParser())
 
   const api = express.Router()
+  api.use('/public', publicHotelsRouter)
   api.use('/public', publicRoomTypesRouter)
   api.use('/auth', authRouter)
   api.use('/admin', adminRouter)

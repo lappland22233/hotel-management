@@ -61,9 +61,31 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
   ops_admin: BUSINESS_PERMISSIONS,
 }
 
+/**
+ * 平台与数据能力权限（多门店、报表）。
+ * 这些能力是跨业务线的「维度」而不是岗位职责的一层，因此单独成表：
+ * `hotel:view` 全员（普通员工只看到本店）、`hotel:manage` 仅运维、`report:view` 经理与运维。
+ * 判定时与 `ROLE_PERMISSIONS` 取并集，见 `effectivePermissions`。
+ */
+export const ROLE_PLATFORM_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
+  housekeeping: ['hotel:view'],
+  room_attendant: ['hotel:view'],
+  front_desk: ['hotel:view'],
+  manager: ['hotel:view', 'report:view'],
+  ops_admin: ['hotel:view', 'hotel:manage', 'report:view'],
+}
+
+/** 某角色的全部权限码（业务线 + 平台能力），去重后返回 */
+export function effectivePermissions(role: StaffRole): readonly Permission[] {
+  return [...new Set([...ROLE_PERMISSIONS[role], ...ROLE_PLATFORM_PERMISSIONS[role]])]
+}
+
 /** 当前角色是否拥有某权限 */
 export function hasPermission(role: StaffRole, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[role].includes(permission)
+  return (
+    ROLE_PERMISSIONS[role].includes(permission) ||
+    ROLE_PLATFORM_PERMISSIONS[role].includes(permission)
+  )
 }
 
 /** 角色是否拥有全部给定权限 */

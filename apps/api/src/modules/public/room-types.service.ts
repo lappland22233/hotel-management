@@ -26,10 +26,11 @@ export function listPublicRoomTypes(
   filters: RoomTypeFilters,
   page: number,
   pageSize: number,
+  hotelId: string,
 ): PageResult<PublicRoomType> {
   const db = getDb()
-  const conditions: string[] = ['enabled = 1']
-  const params: Array<string | number> = []
+  const conditions: string[] = ['enabled = 1', 'hotel_id = ?']
+  const params: Array<string | number> = [hotelId]
 
   if (filters.guestCount !== undefined) {
     conditions.push('capacity >= ?')
@@ -54,7 +55,12 @@ export function listPublicRoomTypes(
     toPublicRoomType(
       row,
       withAvailability
-        ? isRoomTypeAvailable(row.id, filters.checkinDate as string, filters.checkoutDate as string)
+        ? isRoomTypeAvailable(
+            row.id,
+            hotelId,
+            filters.checkinDate as string,
+            filters.checkoutDate as string,
+          )
         : undefined,
     ),
   )
@@ -65,10 +71,11 @@ export function listPublicRoomTypes(
 export function getPublicRoomType(
   roomTypeId: string,
   filters: RoomTypeFilters,
+  hotelId: string,
 ): PublicRoomType {
   const row = getDb()
-    .prepare('SELECT * FROM room_types WHERE id = ? AND enabled = 1')
-    .get(roomTypeId) as RoomTypeRow | undefined
+    .prepare('SELECT * FROM room_types WHERE id = ? AND hotel_id = ? AND enabled = 1')
+    .get(roomTypeId, hotelId) as RoomTypeRow | undefined
 
   if (!row) {
     throw errors.notFound('未找到该房型')
@@ -80,7 +87,12 @@ export function getPublicRoomType(
   return toPublicRoomType(
     row,
     hasDates(filters)
-      ? isRoomTypeAvailable(row.id, filters.checkinDate as string, filters.checkoutDate as string)
+      ? isRoomTypeAvailable(
+          row.id,
+          hotelId,
+          filters.checkinDate as string,
+          filters.checkoutDate as string,
+        )
       : undefined,
   )
 }

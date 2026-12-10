@@ -52,3 +52,11 @@ export class LoginRateLimiter {
 }
 
 export const loginRateLimiter = new LoginRateLimiter()
+
+/**
+ * 找回密码限流：每个「IP + 账号」5 次 / 5 分钟。
+ *
+ * 与登录计数器分开实例化，避免两条链路的计数互相污染：
+ * 找回密码是公开接口，即使账号不存在也会计数（否则计数本身就能用来枚举账号）。
+ */
+export const passwordResetRateLimiter = new LoginRateLimiter(5, 5 * 60 * 1000)

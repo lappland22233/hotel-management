@@ -104,6 +104,31 @@
 | `GET /admin/staff` | `staff:view` | 经理（业务角色）、运维（全部） |
 | `POST /admin/staff`、`PATCH /admin/staff/:id` | `staff:manage` | 经理（业务角色）、运维（全部） |
 | `GET /admin/audit-logs` | `audit:view` | 经理、运维（交叉审计） |
+| `GET /admin/audit-logs/export` | `audit:view` | 经理、运维 |
+| `GET /admin/hotels` | `hotel:view` | 全部员工（普通员工只见本店） |
+| `POST /admin/hotels`、`PATCH /admin/hotels/:id` | `hotel:manage` | 运维 |
+| `GET /admin/exchange-rates` | `report:view` | 经理、运维 |
+| `PUT /admin/exchange-rates/:currency` | `hotel:manage` | 运维 |
+| `GET /admin/reports/revenue`、`/export` | `report:view` | 经理、运维 |
+| `GET /admin/room-types/export` | `roomType:view` | 全部员工 |
+| `POST /admin/room-types/import` | `roomType:manage` | 经理、运维 |
+| `POST /admin/staff/invites`、`GET /admin/staff/invites` | `staff:manage` | 经理（业务角色）、运维（全部） |
+| `POST /auth/register`、`POST /auth/password-reset/request`、`/confirm` | 公开 | 无需登录，凭邀请码或一次性令牌 |
+
+### 5.1 本期新增能力
+
+| 能力 | 可见角色 | 说明 |
+| --- | --- | --- |
+| 多酒店切换 | 运维 | 顶栏切换门店；普通员工固定本店，接口忽略其 `hotelId` 参数 |
+| 酒店与汇率维护 | 运维 | 门店资料、本币与「1 CNY 兑换多少目标币」 |
+| 多币种展示 | 全部员工 | 金额组件按汇率估算，缺失汇率时提示而不按 1:1 显示 |
+| 营收报表与 CSV 导出 | 经理、运维 | 按日、按房型的房晚与金额汇总，口径见 API 规范 |
+| 房型 CSV 导入导出 | 导入：经理、运维；导出：全部员工 | 支持 dryRun 预览，错误按行返回 |
+| 审计 CSV 导出 | 经理、运维 | 与审计列表同一口径，含脱敏后的 `detail` |
+| 员工邀请注册 | 经理、运维签发 | 邀请码一次性、24 小时有效，绑定角色与门店 |
+| 找回密码 | 公开 | 一次性令牌 15 分钟；开发环境返回 `devToken`，不依赖邮件服务 |
+
+注册与找回密码只创建/重置凭据，不改变上述权限边界：新账号角色由邀请码决定，经理签发的邀请不能包含 `ops_admin`。
 
 契约需要同步的变更：`API.md` 的 `StaffRole` 由两值扩展为 `housekeeping | room_attendant | front_desk | manager | ops_admin`，管理接口的权限列改为上表角色；登录组共享的 `Session.user.role` 类型与模拟数据需同步。
 
@@ -118,7 +143,9 @@
 
 ## 7. 本期不实现
 
-- 财务汇总与导出、系统配置接口、报修接口、审批流。
+- 自动汇率同步与第三方支付对账（本期由运维手工维护汇率）。
+- 邮件或短信发送找回密码链接（本期开发环境返回 `devToken`，生产需接入邮件服务）。
+- 多门店之间的库存调拨与跨店预订。
 - 登录与凭据日志（审计日志首版只覆盖管理写操作）。
 - 多门店数据隔离（单店部署，数据范围只按角色划分）。
 - 临时授权与授权到期（以人工工单代替）。

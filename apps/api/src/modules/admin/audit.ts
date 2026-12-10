@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { RequestHandler } from 'express'
+import type { Request, RequestHandler, Response } from 'express'
 
 import { getDb } from '../../db/index.ts'
 import { nowIso } from '../../lib/date.ts'
 import { getAuth } from '../../http/auth.ts'
+import { resolveHotelId } from '../../http/scope.ts'
 
 /**
  * 审计日志。
@@ -11,9 +12,11 @@ import { getAuth } from '../../http/auth.ts'
  * 范围：管理后台的成功写操作（方法不是 GET/HEAD，响应状态 < 400）。
  * 不含登录凭据：登录、退出与认证接口不经过管理后台路由，且 detail 会递归剔除
  * 键名包含 password 的字段。幂等回放的请求不重复记录。
+ * 每条记录带 hotel_id：经理只能查本店，运维可按门店隔离查看。
  */
 
 export interface AuditEntry {
+  hotelId: string
   actorId: string
   actorUsername: string
   actorRole: string
@@ -31,12 +34,13 @@ export function recordAudit(entry: AuditEntry): void {
   getDb()
     .prepare(
       `INSERT INTO audit_logs (
-         id, actor_id, actor_username, actor_role, action, resource_type, resource_id,
+         id, hotel_id, actor_id, actor_username, actor_role, action, resource_type, resource_id,
          method, path, status_code, detail, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       randomUUID(),
+      entry.hotelId,
       entry.actorId,
       entry.actorUsername,
       entry.actorRole,
@@ -121,6 +125,19 @@ function detailOf(body: unknown): string | null {
 }
 
 /**
+ * 审计记录的门店归属。
+ * 写操作可能是 ops_admin 跨店发起的，所以优先按请求解析出的门店记录；
+ * 解析失败（如门店已被删除）时退回操作者所属门店，保证日志仍可写入。
+ */
+function auditHotelId(req: Request, res: Response, fallback: string): string {
+  try {
+    return resolveHotelId(res, req)
+  } catch {
+    return fallback
+  }
+}
+
+/**
  * 管理写操作审计中间件，须注册在认证之后。
  * 在响应结束时按状态码决定是否入库，避免影响主流程。
  */
@@ -143,6 +160,7 @@ export const auditMiddleware: RequestHandler = (req, res, next) => {
       const path = auditPath(req.originalUrl || req.path)
       const { resourceType, resourceId } = parseResourcePath(path)
       recordAudit({
+        hotelId: auditHotelId(req, res, auth.staff.hotelId),
         actorId: auth.staff.id,
         actorUsername: auth.staff.username,
         actorRole: auth.staff.role,

@@ -21,6 +21,7 @@ import {
 import { hasPermission } from '@/features/auth/permissions'
 import { currentUser } from '@/features/auth/session'
 import AsyncSection from '@/shared/AsyncSection.vue'
+import MoneyText from '@/shared/MoneyText.vue'
 import { describeSubmitFailure } from '@/shared/form-errors'
 import {
   checkOutReservation,
@@ -35,6 +36,7 @@ import type {
   ReservationStatus,
   ReservationSummary,
 } from '../api/types'
+import { watchCurrentHotel } from '../hotel-store'
 import CheckInDialog from '../components/CheckInDialog.vue'
 
 type StayTab = 'arriving' | 'in_house'
@@ -64,6 +66,10 @@ const statusForTab = computed<ReservationStatus>(() =>
 
 const roomTypeName = (id: string): string =>
   roomTypes.value.find((item) => item.id === id)?.name ?? id
+
+/** 房型单价用于「金额参考」列，展示统一交给 `MoneyText` */
+const roomTypeOf = (id: string): AdminRoomType | null =>
+  roomTypes.value.find((item) => item.id === id) ?? null
 
 async function loadRoomTypes(): Promise<void> {
   try {
@@ -143,6 +149,12 @@ watch(pageSize, () => {
   void load()
 })
 
+/** 顶栏切换门店后重新拉取本店房型与在住/待入住列表 */
+watchCurrentHotel(() => {
+  page.value = 1
+  void Promise.all([loadRoomTypes(), load()])
+})
+
 onMounted(async () => {
   await Promise.all([loadRoomTypes(), load()])
 })
@@ -181,6 +193,17 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
             <ElTableColumn prop="guestCount" label="人数" min-width="80" />
             <ElTableColumn label="房间" min-width="100">
               <template #default="{ row }">{{ row.roomId ?? '未分配' }}</template>
+            </ElTableColumn>
+            <ElTableColumn label="金额参考" min-width="180">
+              <template #default="{ row }">
+                <template v-if="roomTypeOf(row.roomTypeId)">
+                  <MoneyText
+                    :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
+                    :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
+                  />／晚
+                </template>
+                <span v-else>—</span>
+              </template>
             </ElTableColumn>
             <ElTableColumn label="状态" min-width="100">
               <template #default="{ row }">

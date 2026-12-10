@@ -57,4 +57,26 @@ describe('AsyncSection', () => {
     })
     expect(wrapper.find('.slot-content').exists()).toBe(true)
   })
+
+  it('空态默认不渲染插画，保持向后兼容', () => {
+    const wrapper = mount(AsyncSection, {
+      props: { empty: true, emptyText: '暂无数据' },
+      global,
+    })
+    expect(wrapper.find('svg').exists()).toBe(false)
+  })
+
+  it('开启 emptyIllustration 后空态显示装饰插画，且不额外新增标题', () => {
+    const wrapper = mount(AsyncSection, {
+      props: { empty: true, emptyText: '还没有房型', emptyIllustration: true },
+      global,
+    })
+
+    const svg = wrapper.find('svg')
+    expect(svg.exists()).toBe(true)
+    // 插画只做装饰：对读屏隐藏，不参与标题层级
+    expect(svg.attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('h1, h2, h3')).toHaveLength(0)
+    expect(wrapper.text()).toContain('还没有房型')
+  })
 })

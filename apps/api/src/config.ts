@@ -86,4 +86,11 @@ export const config = {
   trustedOrigins: readTrustedOrigins('TRUSTED_ORIGINS'),
   /** 会话 Cookie 名称 */
   sessionCookieName: 'hotel_session',
+  /**
+   * 找回密码的本地调试通道，默认关闭。
+   *
+   * 生产环境没有交付渠道（不发邮件/短信），因此默认 `delivery: 'unavailable'`，
+   * 由门店经理或运维管理员协助重置；只有显式打开本开关且非生产环境才返回 `devToken`。
+   */
+  passwordResetDevToken: process.env.PASSWORD_RESET_DEV_TOKEN?.trim().toLowerCase() === 'true',
 } as const

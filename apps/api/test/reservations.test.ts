@@ -102,15 +102,38 @@ describe('预订全流程与状态机', () => {
     return response.body
   }
 
-  /** 取一间该房型下已启用、未维修且已清洁的房间。 */
-  async function findCleanRoom(roomTypeId: string): Promise<Room> {
-    const page = await listAll<Room>('/admin/rooms')
-    const room = page.items.find(
+  /**
+   * 取一间该房型下可入住、且在看板上确实空闲的房间。
+   * 除了启用/未维修/已清洁，还要排除看板上 non-available 的房间。
+   *
+   * 看板按**实际占用窗口**判断入住中（提前入住从今天起算），同一间房在「查询日」空闲、
+   * 但今天还住着人时仍不能办理入住（`hasOccupyingStay` 与日期无关）。这里的用例都在
+   * 「今天」就办理入住，所以必须同时要求 `stayDate` 与今天都空闲，否则会挑到在住房间。
+   */
+  async function findCleanRoom(roomTypeId: string, stayDate: string): Promise<Room> {
+    const [rooms, board, todayBoard] = await Promise.all([
+      listAll<Room>('/admin/rooms'),
+      listAll<RoomStatusItem>('/admin/room-status', `date=${stayDate}&pageSize=100`),
+      stayDate === today
+        ? undefined
+        : listAll<RoomStatusItem>('/admin/room-status', `date=${today}&pageSize=100`),
+    ])
+    const idleRoomIds = new Set(
+      board.items.filter((item) => item.status === 'available').map((item) => item.roomId),
+    )
+    const freeNowIds = new Set(
+      (todayBoard?.items ?? board.items)
+        .filter((item) => item.status === 'available')
+        .map((item) => item.roomId),
+    )
+    const room = rooms.items.find(
       (item) =>
         item.roomTypeId === roomTypeId &&
         item.enabled &&
         !item.maintenance &&
-        item.cleaningStatus === 'clean',
+        item.cleaningStatus === 'clean' &&
+        idleRoomIds.has(item.id) &&
+        freeNowIds.has(item.id),
     )
     assert.ok(room, `未找到 ${roomTypeId} 的可入住房间`)
     return room
@@ -220,7 +243,7 @@ describe('预订全流程与状态机', () => {
     })
     assert.equal(created.status, 201)
 
-    const room = await findCleanRoom('deluxe-king')
+    const room = await findCleanRoom('deluxe-king', stayCheckinDate)
     const checkIn = await staff.request<Reservation>(
       'POST',
       `/admin/reservations/${created.body.id}/check-in`,
@@ -288,7 +311,7 @@ describe('预订全流程与状态机', () => {
     })
     assert.equal(created.status, 201)
 
-    const room = await findCleanRoom('deluxe-king')
+    const room = await findCleanRoom('deluxe-king', day(60))
     const checkIn = await staff.request<Reservation>(
       'POST',
       `/admin/reservations/${created.body.id}/check-in`,
@@ -486,5 +509,119 @@ describe('预订全流程与状态机', () => {
     assert.equal(detail.status, 200)
     assert.equal(typeof detail.body.contactPhone, 'string')
     assert.ok(detail.body.contactPhone.length > 0)
+  })
+
+  /**
+   * 回归：同一房间不能同时存在两条在住记录。
+   *
+   * 前一位客人 [110, 112) 到期未退房（status 仍为 checked_in），
+   * 下一位客人 [112, 114) 与他的日期区间不重叠，旧实现只比较日期区间会放行，
+   * 数据库里就会留下两条 checked_in。
+   */
+  const overdueCheckinDate = (): string => day(110)
+  const overdueCheckoutDate = (): string => day(112)
+  const nextCheckinDate = (): string => day(112)
+  const nextCheckoutDate = (): string => day(114)
+  let overdueReservationId = ''
+  let overdueRoomId = ''
+  let nextGuestReservationId = ''
+
+  test('前一位住客未退房时，日期不重叠的下一位同样无法入住同一房间（409 且不产生第二条在住）', async () => {
+    const overdue = await staff.request<Reservation>('POST', '/admin/reservations', {
+      body: reservationBody({
+        roomTypeId: 'executive-suite',
+        checkinDate: overdueCheckinDate(),
+        checkoutDate: overdueCheckoutDate(),
+        contactName: '超期未退住客',
+      }),
+      idempotencyKey: nextIdempotencyKey('overdue-create'),
+    })
+    assert.equal(overdue.status, 201)
+
+    const room = await findCleanRoom('executive-suite', overdueCheckinDate())
+    const checkedIn = await staff.request<Reservation>(
+      'POST',
+      `/admin/reservations/${overdue.body.id}/check-in`,
+      { body: { roomId: room.id }, idempotencyKey: nextIdempotencyKey('overdue-check-in') },
+    )
+    assert.equal(checkedIn.status, 200)
+    assert.equal(checkedIn.body.status, 'checked_in')
+
+    // 下一位客人的入住日等于上一位的离店日，日期区间不重叠
+    const next = await staff.request<Reservation>('POST', '/admin/reservations', {
+      body: reservationBody({
+        roomTypeId: 'executive-suite',
+        checkinDate: nextCheckinDate(),
+        checkoutDate: nextCheckoutDate(),
+        contactName: '后到住客',
+      }),
+      idempotencyKey: nextIdempotencyKey('overdue-next-create'),
+    })
+    assert.equal(next.status, 201)
+
+    // 看板按**实际占用窗口**判断入住中：上一位住客已入住且未退房，
+    // 实际窗口是 [今天, 计划离店日)，所以「今天」与计划区间内的房晚都显示入住中。
+    // 计划离店日当天（nextCheckinDate）不在窗口内，属于正常的房晚交接日。
+    assert.equal(await roomStatusOn(today, room.id), 'occupied')
+    assert.notEqual(
+      await roomStatusOn(overdueCheckoutDate(), room.id),
+      'occupied',
+      '计划离店日不在实际占用窗口内，属于房晚交接日',
+    )
+    assert.equal(
+      await roomStatusOn(day(111), room.id),
+      'occupied',
+      '计划离店日的前一晚（day(112) 的前一天）仍是在住',
+    )
+
+    const blocked = await staff.request<ErrorBody>(
+      'POST',
+      `/admin/reservations/${next.body.id}/check-in`,
+      { body: { roomId: room.id }, idempotencyKey: nextIdempotencyKey('overdue-next-check-in') },
+    )
+    assert.equal(blocked.status, 409)
+    assert.equal(blocked.body.code, 'ROOM_UNAVAILABLE')
+    assert.match(blocked.body.message, /未退房/)
+
+    // 该房间仍然只有一条在住记录，没有第二条 checked_in
+    const staying = await listAll<ReservationSummary>(
+      '/admin/reservations',
+      'status=checked_in&pageSize=100',
+    )
+    assert.equal(staying.items.filter((item) => item.roomId === room.id).length, 1)
+
+    overdueReservationId = overdue.body.id
+    overdueRoomId = room.id
+    nextGuestReservationId = next.body.id
+  })
+
+  test('前一位住客退房并清洁后，日期不重叠的下一位可以入住（200）', async () => {
+    assert.ok(overdueReservationId !== '', '依赖上一用例创建的在住预订')
+    assert.ok(overdueRoomId !== '')
+    assert.ok(nextGuestReservationId !== '')
+
+    const checkOut = await staff.request<Reservation>(
+      'POST',
+      `/admin/reservations/${overdueReservationId}/check-out`,
+      { idempotencyKey: nextIdempotencyKey('overdue-check-out') },
+    )
+    assert.equal(checkOut.status, 200)
+    assert.equal(checkOut.body.status, 'checked_out')
+
+    // 退房后看板不再显示入住中（窗口已结束，房间转待清洁）
+    assert.notEqual(await roomStatusOn(today, overdueRoomId), 'occupied')
+    assert.equal(await roomStatusOn(today, overdueRoomId), 'needs_cleaning')
+
+    const cleaned = await staff.request<Room>('POST', `/admin/rooms/${overdueRoomId}/mark-clean`)
+    assert.equal(cleaned.status, 200)
+
+    const checkedIn = await staff.request<Reservation>(
+      'POST',
+      `/admin/reservations/${nextGuestReservationId}/check-in`,
+      { body: { roomId: overdueRoomId }, idempotencyKey: nextIdempotencyKey('overdue-recheck-in') },
+    )
+    assert.equal(checkedIn.status, 200)
+    assert.equal(checkedIn.body.status, 'checked_in')
+    assert.equal(checkedIn.body.roomId, overdueRoomId)
   })
 })
