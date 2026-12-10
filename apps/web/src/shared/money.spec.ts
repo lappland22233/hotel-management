@@ -83,4 +83,56 @@ describe('distributeCents', () => {
     expect(result.every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
     expect(result.reduce((sum, value) => sum + value, 0)).toBe(15002)
   })
+
+  it('接近 Number.MAX_SAFE_INTEGER 的金额也不会多出 1 分', () => {
+    const max = Number.MAX_SAFE_INTEGER
+    const result = distributeCents([max, max], max)
+
+    // 浮点实现下 2 份初值之和可能超过目标，这里要求严格相等且没有负数
+    expect(result.reduce((sum, value) => sum + value, 0)).toBe(max)
+    expect(result).toHaveLength(2)
+    expect(result.every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
+  })
+
+  it('大额且总和超出安全整数的输入，合计仍严格等于目标', () => {
+    const result = distributeCents([9007199254740001, 9007199254740002, 1], 9007199254740000)
+
+    expect(result).toHaveLength(3)
+    expect(result.every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
+    expect(result.reduce((sum, value) => sum + value, 0)).toBe(9007199254740000)
+  })
+
+  it('浮点误差敏感的三分法合计不会多出 1 分（回归）', () => {
+    const result = distributeCents([3333, 3333, 3334], 15002)
+
+    expect(result.reduce((sum, value) => sum + value, 0)).toBe(15002)
+    // 理想值 5000.1666 / 5000.1666 / 5001.6668，向下取整后余 1 分给余数最大的第 3 组
+    expect(result).toEqual([5000, 5000, 5002])
+  })
+
+  it('边界：空数组、全 0、目标合计为 0 都返回等长全 0', () => {
+    expect(distributeCents([], 0)).toEqual([])
+    expect(distributeCents([], 15002)).toEqual([])
+    expect(distributeCents([0, 0], 0)).toEqual([0, 0])
+    expect(distributeCents([0, 0, 0], 15002)).toEqual([0, 0, 0])
+    expect(distributeCents([100, 200], 0)).toEqual([0, 0])
+  })
+
+  it('负数、非整数、非有限金额按 0 处理，不抛错', () => {
+    expect(distributeCents([100, -50, 12.5], 100)).toEqual([100, 0, 0])
+    expect(distributeCents([Number.NaN, Number.POSITIVE_INFINITY, 30], 60)).toEqual([0, 0, 60])
+    expect(distributeCents([-1, -2], 10)).toEqual([0, 0])
+  })
+
+  it('旧浮点实现会多出 1 分的真实输入（回归）', () => {
+    // 该输入下 `amount * target / total` 的浮点商被向下取整后之和已超过目标，
+    // 只补正差额的写法会得到 9007199093684239；整数运算必须严格等于目标
+    const result = distributeCents(
+      [9007199093776169, 9007199093675244, 9007199093294262],
+      9007199093684238,
+    )
+
+    expect(result.every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
+    expect(result.reduce((sum, value) => sum + value, 0)).toBe(9007199093684238)
+  })
 })
