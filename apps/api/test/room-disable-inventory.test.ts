@@ -453,4 +453,116 @@ describe('停用/维修房间的逐晚库存校验', () => {
     assert.equal(kept?.roomNumber, onlyRoom.roomNumber)
     assert.equal(kept?.floor, onlyRoom.floor)
   })
+
+  /**
+   * 逾期未退房（`checked_in` 且离店日已过）的房间**实际仍被占着**：
+   * 入住校验走的是「该房间还有未退房的记录」（`hasOccupyingStay` / `isRoomFree`），
+   * 与计划日期无关。库存校验若仍旧只按计划区间算占用，
+   * 「A 逾期在住 + 今天有待入住预订」时会把同类房的 B 置维修放行，
+   * 等给待入住预订办入住才发现 A 被占、B 已维修 —— 客人无房可住。
+   *
+   * 修复后占用窗口对 `checked_in` 延长到酒店今天：`[入住日, max(离店日, 今天 + 1))`，
+   * 受影响区间右端同样取这个「实际占用结束日」。
+   */
+  describe('逾期未退房占用的房间仍算占用', () => {
+    /** 造一条逾期在住的记录：计划离店日早于今天，客人还没退房。 */
+    async function checkInOverdue(roomTypeId: string, roomId: string): Promise<void> {
+      const overdue = await reserve(roomTypeId, -3, -1)
+      await checkIn(overdue.id, roomId)
+    }
+
+    test('逾期在住 A + 今天待入住：把 B 置维修 409，message 含今天', async () => {
+      const roomType = await createRoomType('逾期在住-双间')
+      const roomA = await createRoom(roomType.id)
+      const roomB = await createRoom(roomType.id)
+
+      await checkInOverdue(roomType.id, roomA.id)
+      await reserve(roomType.id, 0, 1)
+
+      const blocked = await patchRoom(roomB.id, { maintenance: true })
+      assert.equal(
+        blocked.status,
+        409,
+        `A 逾期未退仍占着一间房，再减 B 会让今天入住的客人无房：${JSON.stringify(blocked.body)}`,
+      )
+      assert.equal(blocked.body.code, 'INVALID_STATE')
+      assert.match(blocked.body.message ?? '', new RegExp(day(0)), 'message 要指出今天')
+      assert.match(blocked.body.message ?? '', /库存|入住/)
+
+      // 停用是另一种退出库存的方式，同口径也要拦
+      const disabledAttempt = await patchRoom(roomB.id, { enabled: false })
+      assert.equal(disabledAttempt.status, 409, JSON.stringify(disabledAttempt.body))
+      assert.equal(disabledAttempt.body.code, 'INVALID_STATE')
+      assert.match(disabledAttempt.body.message ?? '', new RegExp(day(0)))
+    })
+
+    test('逾期在住 A + 今天待入住 + 3 间房：把空闲的 C 置维修 200，客人仍住得进 B', async () => {
+      const roomType = await createRoomType('逾期在住-三间')
+      const roomA = await createRoom(roomType.id)
+      const roomB = await createRoom(roomType.id)
+      const roomC = await createRoom(roomType.id)
+
+      await checkInOverdue(roomType.id, roomA.id)
+      const pending = await reserve(roomType.id, 0, 1)
+
+      // 变更后仍有 A、B 两间：需求 2（A 上的逾期在住 + 1 条今天的待入住），供给 2
+      const maintained = await patchRoom(roomC.id, { maintenance: true })
+      assert.equal(maintained.status, 200, `供给仍够时不该误拒：${JSON.stringify(maintained.body)}`)
+      assert.equal(maintained.body.maintenance, true)
+
+      // 供给真的够：今天那笔预订能落到 B 上
+      await checkIn(pending.id, roomB.id)
+    })
+
+    test('逾期在住 A 但今天没有待入住：把 B 置维修 200（不误拒）', async () => {
+      const roomType = await createRoomType('逾期在住-无今日预订')
+      const roomA = await createRoom(roomType.id)
+      const roomB = await createRoom(roomType.id)
+
+      await checkInOverdue(roomType.id, roomA.id)
+
+      // 需求只有 A 自己那一间，供给剩 1 间（A），够
+      const maintained = await patchRoom(roomB.id, { maintenance: true })
+      assert.equal(maintained.status, 200, `多余的房间不该被拦：${JSON.stringify(maintained.body)}`)
+      assert.equal(maintained.body.maintenance, true)
+    })
+
+    test('逾期在住 A + 今天待入住：把 A 所在房间置维修 409（绑定预订拦截）', async () => {
+      const roomType = await createRoomType('逾期在住-绑定房')
+      const roomA = await createRoom(roomType.id)
+      await createRoom(roomType.id)
+
+      await checkInOverdue(roomType.id, roomA.id)
+      await reserve(roomType.id, 0, 1)
+
+      const blocked = await patchRoom(roomA.id, { maintenance: true })
+      assert.equal(blocked.status, 409, JSON.stringify(blocked.body))
+      assert.equal(blocked.body.code, 'INVALID_STATE')
+      assert.match(blocked.body.message ?? '', /预订|入住/)
+
+      const disabled = await patchRoom(roomA.id, { enabled: false })
+      assert.equal(disabled.status, 409, '绑定了逾期在住记录的房间同样不能停用')
+      assert.equal(disabled.body.code, 'INVALID_STATE')
+    })
+
+    test('逾期在住 A 与今天待入住重叠在今晚：直接把 B 置维修的尝试不改库（回归）', async () => {
+      const roomType = await createRoomType('逾期在住-不改库')
+      const roomA = await createRoom(roomType.id)
+      const roomB = await createRoom(roomType.id)
+
+      await checkInOverdue(roomType.id, roomA.id)
+      await reserve(roomType.id, 0, 2)
+
+      const blocked = await patchRoom(roomB.id, { maintenance: true, enabled: false })
+      assert.equal(blocked.status, 409)
+      assert.equal(blocked.body.code, 'INVALID_STATE')
+
+      const rooms = await manager.request<{ items: Room[] }>('GET', '/admin/rooms', {
+        query: 'pageSize=100',
+      })
+      const kept = rooms.body.items.find((item) => item.id === roomB.id)
+      assert.equal(kept?.maintenance, false, '被拒绝的变更不能落库')
+      assert.equal(kept?.enabled, true)
+    })
+  })
 })

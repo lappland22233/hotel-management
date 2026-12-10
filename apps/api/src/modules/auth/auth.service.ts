@@ -120,17 +120,18 @@ export function toSessionUser(staff: StaffIdentity): SessionUser {
  * 校验账号密码并创建会话。
  * 失败统一返回 INVALID_CREDENTIALS，不区分账号不存在、密码错误与账号停用。
  *
- * 账号只在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, username)），所以同一账号名
- * 可能来自多家门店：
- * - 未提供 `hotelId` 且同名账号跨店存在时返回 400 `VALIDATION_ERROR`
- *   （`fieldErrors.hotelId`），由前端让用户选门店，而不是按创建时间猜一家；
- * - 提供了 `hotelId` 时**优先**只在该门店查账号；该门店没有此账号时回退到全部门店
- *   （含停用门店）按用户名查找：用户名全局唯一时按该账号登录并返回真实 `hotelId`，
- *   同名多家仍返回 401，不泄露账号分布；
- * - 门店本身不存在返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
+ * 账号只在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, username)），所以同一用户名
+ * 可能对应多家门店的账号（**含已停用门店** —— 停用门店的运维仍需从登录页登录去
+ * 重新启用门店）。解析规则以「密码匹配的账号数」为准（见 API.md「数据范围与酒店参数」）：
+ * - 逐个校验该用户名下的全部候选（每个候选只跑一次 scrypt，时序不因命中顺序而不同；
+ *   停用账号同样参与校验，只是不算命中）；
+ * - 提供了 `hotelId` 时先在该门店的候选里匹配，命中即登录（前端自动提交的门店可能
+ *   只是「首家启用门店」，账号其实属于另一家），未命中再在其余门店的同名候选里匹配；
+ * - 汇总所有密码匹配的账号：恰好 1 个 → 登录并返回其真实 `hotelId`；
+ *   多个 → 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）由前端选门店；
+ *   0 个 → 401，不泄露账号分布（也不泄露哪家门店有同名账号）；
+ * - `hotelId` 指向不存在的门店返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
  *
- * 回退是为了运维能从登录页重新启用门店：门店停用后不出现在 `GET /public/hotels`，
- * 前端只能拿到「首家启用门店」的 `hotelId`，若严格按门店校验，停用门店的运维就永远进不来。
  * 登录本身**不检查门店启用状态**（能不能写由各管理接口判定）。
  */
 export function authenticate(
@@ -140,38 +141,51 @@ export function authenticate(
 ): IssuedSession {
   purgeExpiredSessions()
 
-  if (hotelId !== undefined) {
-    if (findHotel(hotelId) === undefined) {
-      throw errors.validation('未找到该门店，请重新选择', {
-        hotelId: '未找到该门店，请重新选择',
-      })
-    }
-    const scoped = getDb()
-      .prepare(
-        `SELECT id, username, display_name, role, password_hash, enabled, hotel_id
-           FROM staff
-          WHERE username = ? AND hotel_id = ?
-          ORDER BY created_at ASC, id ASC`,
-      )
-      .all(username, hotelId) as unknown as LoginRow[]
-    if (scoped.length > 0) {
-      return signIn(scoped, password)
-    }
-    // 该门店没有此账号：可能前端传的是「首家启用门店」，而账号属于另一家（甚至已停用的）门店。
-    // 只有用户名全局唯一时才回退，同名多家一律 401，避免按创建时间猜一家。
-    return signIn(singleHotelRows(username, false), password)
+  if (hotelId !== undefined && findHotel(hotelId) === undefined) {
+    throw errors.validation('未找到该门店，请重新选择', {
+      hotelId: '未找到该门店，请重新选择',
+    })
   }
 
-  return signIn(singleHotelRows(username, true), password)
+  const candidates = loginCandidates(username)
+  if (candidates.length === 0) {
+    verifyPassword(password, decoyHash())
+    throw errors.invalidCredentials()
+  }
+
+  // 每个候选都跑一次密码校验（不短路），再用「匹配 + 启用」筛出可登录的账号：
+  // 短路会让响应时间暴露「账号是否存在 / 是否停用 / 命中在第几位」。
+  const matches: LoginRow[] = []
+  for (const candidate of candidates) {
+    const verified = verifyPassword(password, candidate.password_hash)
+    if (verified && candidate.enabled === 1) {
+      matches.push(candidate)
+    }
+  }
+
+  if (hotelId !== undefined) {
+    // 该门店优先：自动提交的门店若真有同名的正确账号，就登录它
+    const scoped = matches.find((candidate) => candidate.hotel_id === hotelId)
+    if (scoped !== undefined) {
+      return createSession(scoped.id)
+    }
+  }
+
+  if (matches.length === 1) {
+    return createSession(matches[0]!.id)
+  }
+  if (matches.length > 1) {
+    // 同名且密码相同的账号才是真正无法区分的情况，交给前端选门店
+    throw errors.validation('该账号在多家门店存在，请选择门店', {
+      hotelId: '该账号在多家门店存在，请选择门店',
+    })
+  }
+  throw errors.invalidCredentials()
 }
 
-/**
- * 按用户名跨店查找账号（含停用门店：停用门店的员工同样需要登录）。
- * `rejectAmbiguous` 为真时同名多家返回 400（由前端选门店）；
- * 为假时返回 401 —— 此时调用方已给过 `hotelId`，只是该门店没有这个账号。
- */
-function singleHotelRows(username: string, rejectAmbiguous: boolean): LoginRow[] {
-  const rows = getDb()
+/** 按用户名跨店收集候选账号（含停用门店：停用门店的员工同样需要登录）。 */
+function loginCandidates(username: string): LoginRow[] {
+  return getDb()
     .prepare(
       `SELECT id, username, display_name, role, password_hash, enabled, hotel_id
          FROM staff
@@ -179,36 +193,6 @@ function singleHotelRows(username: string, rejectAmbiguous: boolean): LoginRow[]
         ORDER BY created_at ASC, id ASC`,
     )
     .all(username) as unknown as LoginRow[]
-
-  const hotels = new Set(rows.map((row) => row.hotel_id))
-  if (hotels.size > 1) {
-    if (!rejectAmbiguous) {
-      throw errors.invalidCredentials()
-    }
-    // 停用账号也计入判断：否则「是否返回 400」会泄露哪家门店有启用中的同名账号
-    throw errors.validation('该账号在多家门店存在，请选择门店', {
-      hotelId: '该账号在多家门店存在，请选择门店',
-    })
-  }
-
-  return rows
-}
-
-/** 在给定的同名账号集合里按密码命中一个启用的账号并建立会话。 */
-function signIn(rows: readonly LoginRow[], password: string): IssuedSession {
-  if (rows.length === 0) {
-    verifyPassword(password, decoyHash())
-    throw errors.invalidCredentials()
-  }
-
-  const row = rows.find(
-    (candidate) => candidate.enabled === 1 && verifyPassword(password, candidate.password_hash),
-  )
-  if (!row) {
-    throw errors.invalidCredentials()
-  }
-
-  return createSession(row.id)
 }
 
 /** 由已认证上下文组装 `GET /auth/session` 的响应。 */

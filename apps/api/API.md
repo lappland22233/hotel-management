@@ -279,7 +279,12 @@ interface AuditLog {
 - 停用门店前必须结清在途订单：该门店存在 `reserved` 或 `checked_in` 的预订时，`PATCH /admin/hotels/:id { enabled: false }` 返回 409 `INVALID_STATE`。已停用门店的历史订单仍可通过 `POST /admin/reservations/:id/cancel` 与 `POST /admin/reservations/:id/check-out` 结清（这两个动作不要求门店处于启用状态），但不能再办理入住。
 - `hotel:manage` 的门店详情与编辑仍可用于重新启用停用门店。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
-- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`：省略且同名账号存在于多家门店时返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）；提供 `hotelId` 时优先在该门店校验；该门店没有此账号但该用户名在全部门店（含停用门店）中唯一时，回退到唯一账号登录，保证停用门店的运维仍能从登录页进入并重新启用门店。账号在多家门店同名且指定门店不匹配时返回 401 `INVALID_CREDENTIALS`，不泄露账号分布。登录本身不检查门店启用状态，是否可写由各管理接口判定。
+- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`，解析规则以「密码匹配的账号」为准：
+  - 按用户名收集候选账号（**含停用门店**）；提供了 `hotelId` 时先在该门店匹配，未命中再在其余门店的同名账号中匹配。
+  - 恰好一个账号密码匹配 → 登录成功，返回其真实 `hotelId`（因此运维所属门店停用、且唯一启用门店存在同名员工时，仍能用正确凭据登录）。
+  - 多个账号密码相同 → 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）。
+  - 没有任何账号匹配 → 401 `INVALID_CREDENTIALS`，不泄露账号分布。
+  - `hotelId` 指向不存在的门店 → 400 `VALIDATION_ERROR`。登录本身不检查门店启用状态，是否可写由各管理接口判定。
 
 ```ts
 interface Hotel {

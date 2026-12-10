@@ -674,17 +674,30 @@ describe('多门店数据隔离', () => {
     assert.equal(duplicateStaffMain.status, 409)
     assert.equal(duplicateStaffMain.body.code, 'DUPLICATE_RESOURCE')
 
-    // 同名账号跨店存在：未指定门店返回 400，指定门店后只在该店校验并命中本店账号
-    const ambiguous = await createClient(baseUrl).request<ErrorBody & {
-      fieldErrors?: Record<string, string>
-    }>('POST', '/auth/login', {
-      body: { username: 'manager', password: 'Manager@2026' },
-      csrf: false,
-    })
-    assert.equal(ambiguous.status, 400)
-    assert.equal(ambiguous.body.code, 'VALIDATION_ERROR')
-    assert.equal(ambiguous.body.fieldErrors?.hotelId, '该账号在多家门店存在，请选择门店')
+    // 同名账号跨店存在：登录以「密码匹配的账号」为准 —— 两家密码不同，凭据即可定位门店
+    const mainByPassword = await createClient(baseUrl).request<SessionBody & ErrorBody>(
+      'POST',
+      '/auth/login',
+      {
+        body: { username: 'manager', password: 'Manager@2026' },
+        csrf: false,
+      },
+    )
+    assert.equal(mainByPassword.status, 200, JSON.stringify(mainByPassword.body))
+    assert.equal(mainByPassword.body.user.hotelId, MAIN, '只有主店的密码匹配，返回主店')
 
+    const riversideByPassword = await createClient(baseUrl).request<SessionBody & ErrorBody>(
+      'POST',
+      '/auth/login',
+      {
+        body: { username: 'manager', password: 'RiversideManager@2026' },
+        csrf: false,
+      },
+    )
+    assert.equal(riversideByPassword.status, 200, JSON.stringify(riversideByPassword.body))
+    assert.equal(riversideByPassword.body.user.hotelId, RIVERSIDE, '只有河畔的密码匹配，返回河畔')
+
+    // 指定门店后只在该店校验并命中本店账号
     const relogin = createClient(baseUrl)
     const session = await relogin.request<SessionBody>('POST', '/auth/login', {
       body: { username: 'manager', password: 'Manager@2026', hotelId: MAIN },

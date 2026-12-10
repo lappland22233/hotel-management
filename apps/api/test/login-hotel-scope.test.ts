@@ -26,11 +26,11 @@ const RIVERSIDE = 'hotel-riverside'
 /**
  * 跨店同名账号的登录与门店选择。
  *
- * 账号只在门店内唯一，同名账号可能存在于多家门店。登录必须显式指定门店，
- * 或者在该账号唯一时省略；指定门店后在**该门店优先**校验，该门店没有此账号时
- * 回退到全部门店（含停用门店）按用户名查找：唯一则登录并返回真实门店（运维靠它
- * 从登录页重新启用已停用的门店），同名多家仍 401，不泄露账号分布。
- * 门店选择项来自公开接口 `GET /public/hotels`（仅启用门店，停用门店需要回退）。
+ * 账号只在门店内唯一，同名账号可能存在于多家门店。解析规则以**密码匹配的账号数**为准：
+ * 先在该用户名下收集候选（含停用门店），传了 `hotelId` 时该门店优先命中就登录，
+ * 否则在其余门店的候选中匹配；恰好 1 个账号密码匹配 → 登录并返回它真实的门店
+ * （运维靠它从登录页重新启用已停用的门店），多个 → 400 让用户选门店，
+ * 没有 → 401 且不泄露账号分布。门店选择项来自公开接口 `GET /public/hotels`（仅启用门店）。
  */
 describe('跨店同名账号登录与门店选择', () => {
   let dir = ''
@@ -267,7 +267,7 @@ describe('跨店同名账号登录与门店选择', () => {
     assert.ok(direct.body.csrfToken.length > 20, '仍要签发 CSRF 令牌，否则登录后无法操作')
   })
 
-  test('同名账号存在于两家门店（其中一家已停用）且传了第三家门店：401 INVALID_CREDENTIALS', async () => {
+  test('同名账号存在于两家门店（其中一家已停用）且传了第三家门店：400 要求选择门店', async () => {
     const first = await createDisabledHotel('同名门店甲')
     const second = await createDisabledHotel('同名门店乙')
     const duplicate = `dup-login-${stamp}`
@@ -275,10 +275,12 @@ describe('跨店同名账号登录与门店选择', () => {
     await createStaff(ops, duplicate, second.id)
     await disableHotel(second.id)
 
-    // 传一个不含该账号的启用门店（MAIN）：回退查找发现同名两家，不能猜一家
+    // 传一个不含该账号的启用门店（MAIN）：两家门店的密码都匹配，无法判断该登哪一家，
+    // 按「密码匹配数」口径交给前端选门店（旧口径是 401）
     const ambiguous = await loginRequest({ username: duplicate, password, hotelId: MAIN })
-    assert.equal(ambiguous.status, 401, JSON.stringify(ambiguous.body))
-    assert.equal(ambiguous.body.code, 'INVALID_CREDENTIALS')
+    assert.equal(ambiguous.status, 400, JSON.stringify(ambiguous.body))
+    assert.equal(ambiguous.body.code, 'VALIDATION_ERROR')
+    assert.equal(ambiguous.body.fieldErrors?.hotelId, '该账号在多家门店存在，请选择门店')
     assert.equal('user' in ambiguous.body, false, '不返回任何会话信息')
 
     // 带上正确的 hotelId 时仍是「优先在该门店校验」
@@ -290,5 +292,137 @@ describe('跨店同名账号登录与门店选择', () => {
     const noHotel = await loginRequest({ username: duplicate, password })
     assert.equal(noHotel.status, 400)
     assert.ok(noHotel.body.fieldErrors?.hotelId)
+  })
+
+  /** 建员工时可指定密码与启用状态：同名跨店、密码不同等场景需要。 */
+  async function createStaffWith(input: {
+    username: string
+    password?: string
+    enabled?: boolean
+    hotelId?: string
+  }): Promise<void> {
+    const response = await ops.request<ErrorBody>('POST', '/admin/staff', {
+      body: {
+        username: input.username,
+        displayName: `员工 ${input.username}`,
+        role: 'front_desk',
+        enabled: input.enabled ?? true,
+        password: input.password ?? password,
+        ...(input.hotelId === undefined ? {} : { hotelId: input.hotelId }),
+      },
+    })
+    assert.equal(response.status, 201, `创建员工失败：${JSON.stringify(response.body)}`)
+  }
+
+  test('运维所属门店停用 + 启用门店有同名员工（密码不同）：传启用门店 hotelId 仍登录停用门店', async () => {
+    const hotel = await createDisabledHotel('同名停用门店D')
+    const username = `ops-shadowed-d-${stamp}`
+    const opsPassword = 'DisabledOps@2026'
+    // 停用门店的运维本人（稍后门店会被停用）
+    await createStaffWith({ username, password: opsPassword, hotelId: hotel.id })
+    // 唯一启用门店里恰好有同名、密码不同的员工：登录页自动提交的正是这家
+    await createStaffWith({ username, password: 'MainDesk@2026', hotelId: MAIN })
+    await disableHotel(hotel.id)
+
+    const response = await loginRequest({ username, password: opsPassword, hotelId: MAIN })
+    assert.equal(
+      response.status,
+      200,
+      `同名但不匹配密码的启用门店不能挡住停用门店的运维：${JSON.stringify(response.body)}`,
+    )
+    assert.equal(response.body.user.hotelId, hotel.id, '返回账号真实所属门店（停用门店）')
+    assert.equal(response.body.user.username, username)
+    assert.ok(response.body.csrfToken.length > 20, '会话仍要有 CSRF 令牌')
+  })
+
+  test('同上但省略 hotelId：200（不再因为同名多家一律 400）', async () => {
+    const hotel = await createDisabledHotel('同名停用门店E')
+    const username = `ops-shadowed-e-${stamp}`
+    const opsPassword = 'DisabledOps2@2026'
+    await createStaffWith({ username, password: opsPassword, hotelId: hotel.id })
+    await createStaffWith({ username, password: 'MainDesk2@2026', hotelId: MAIN })
+    await disableHotel(hotel.id)
+
+    const response = await loginRequest({ username, password: opsPassword })
+    assert.equal(response.status, 200, JSON.stringify(response.body))
+    assert.equal(response.body.user.hotelId, hotel.id, '只有一家门店的密码匹配，无需选店')
+    assert.ok(response.body.csrfToken.length > 20)
+  })
+
+  test('同名两家（一家停用）且密码相同：省略 hotelId 仍 400 要求选择门店', async () => {
+    const hotel = await createDisabledHotel('同名同密码门店F')
+    const username = `same-password-f-${stamp}`
+    await createStaffWith({ username, password: 'SamePassword@2026', hotelId: hotel.id })
+    await createStaffWith({ username, password: 'SamePassword@2026', hotelId: MAIN })
+    await disableHotel(hotel.id)
+
+    // 停用门店的账号也计入候选：不能因为「只有一家门店」就替用户猜
+    const response = await loginRequest({ username, password: 'SamePassword@2026' })
+    assert.equal(response.status, 400, JSON.stringify(response.body))
+    assert.equal(response.body.code, 'VALIDATION_ERROR')
+    assert.equal(response.body.fieldErrors?.hotelId, '该账号在多家门店存在，请选择门店')
+
+    // 指定门店即可登录该店的账号
+    const scoped = await loginRequest({
+      username,
+      password: 'SamePassword@2026',
+      hotelId: hotel.id,
+    })
+    assert.equal(scoped.status, 200, JSON.stringify(scoped.body))
+    assert.equal(scoped.body.user.hotelId, hotel.id)
+  })
+
+  test('同名两家、密码只匹配其中一家：200（不需要选门店）', async () => {
+    const hotel = await createDisabledHotel('同名异密码门店G')
+    const username = `diff-password-g-${stamp}`
+    await createStaffWith({ username, password: 'FrontDeskG@2026', hotelId: MAIN })
+    await createStaffWith({ username, password: 'RiversideG@2026', hotelId: hotel.id })
+    await disableHotel(hotel.id)
+
+    // 编造不出重复密码就能唯一定位：登录的是停用门店的运维
+    const response = await loginRequest({ username, password: 'RiversideG@2026' })
+    assert.equal(response.status, 200, JSON.stringify(response.body))
+    assert.equal(response.body.user.hotelId, hotel.id, '密码唯一匹配的账号就是答案')
+    assert.equal(response.body.user.username, username)
+  })
+
+  test('同名账号密码全不匹配：401 INVALID_CREDENTIALS（不泄露账号分布）', async () => {
+    const hotel = await createDisabledHotel('同名错密码门店H')
+    const username = `wrong-password-h-${stamp}`
+    await createStaffWith({ username, password: 'FirstH@2026', hotelId: MAIN })
+    await createStaffWith({ username, password: 'SecondH@2026', hotelId: hotel.id })
+    await disableHotel(hotel.id)
+
+    const wrong = await loginRequest({ username, password: 'NotThePassword@2026' })
+    assert.equal(wrong.status, 401, JSON.stringify(wrong.body))
+    assert.equal(wrong.body.code, 'INVALID_CREDENTIALS')
+    assert.equal('user' in wrong.body, false, '不返回任何会话信息')
+
+    // 指定门店也一样：该门店候选密码不匹配后不再另判品牌，全部门店都不匹配即 401
+    const scopedWrong = await loginRequest({
+      username,
+      password: 'NotThePassword@2026',
+      hotelId: MAIN,
+    })
+    assert.equal(scopedWrong.status, 401, JSON.stringify(scopedWrong.body))
+    assert.equal(scopedWrong.body.code, 'INVALID_CREDENTIALS')
+  })
+
+  test('停用账号（enabled=0）即使密码正确：401（回归）', async () => {
+    const username = `disabled-staff-${stamp}`
+    await createStaffWith({ username, password: 'DisabledStaff@2026', enabled: false, hotelId: MAIN })
+
+    const response = await loginRequest({ username, password: 'DisabledStaff@2026' })
+    assert.equal(response.status, 401, JSON.stringify(response.body))
+    assert.equal(response.body.code, 'INVALID_CREDENTIALS')
+    assert.equal('user' in response.body, false, '停用账号不能建立会话')
+
+    const scoped = await loginRequest({
+      username,
+      password: 'DisabledStaff@2026',
+      hotelId: MAIN,
+    })
+    assert.equal(scoped.status, 401, '指定门店同样不放行')
+    assert.equal(scoped.body.code, 'INVALID_CREDENTIALS')
   })
 })
