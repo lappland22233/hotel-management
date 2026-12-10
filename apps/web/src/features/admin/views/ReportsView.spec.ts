@@ -3,16 +3,17 @@
  *
  * 用 stub `fetch`（真实走 `api-client` 与 `admin-api`）验证：
  * 默认区间、筛选变化触发新请求、导出 URL 参数与文件名、空态与 400/403/网络失败文案、
- * 以及竞态保护（慢的旧响应不覆盖新结果）。
+ * 竞态保护（慢的旧响应不覆盖新结果），以及默认展示币种跟随报表币种（门店本币）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { ElDatePicker, ElSelect } from 'element-plus'
 
 import ReportsView from './ReportsView.vue'
 import { resetHotelStore, setCurrentHotel } from '../hotel-store'
-import { resetExchangeRates } from '@/shared/exchange-rates'
+import { resetExchangeRates, setExchangeRates } from '@/shared/exchange-rates'
 import { formatCurrency } from '@/shared/money'
 import { hotelToday } from '@/shared/hotel-date'
 
@@ -40,6 +41,8 @@ interface FetchCall {
 const calls: FetchCall[] = []
 /** 依次消费的报表响应；用尽后回落到默认报表 */
 let revenueResponses: Array<() => Response | Promise<Response>> = []
+/** `GET /admin/hotels` 的响应体；切店用例需要多门店 */
+let hotelsBody: unknown = [{ id: 'h1', name: '示例酒店', enabled: true, currency: 'CNY' }]
 
 const report = {
   hotelId: 'h1',
@@ -87,7 +90,7 @@ function stubFetch(): void {
       calls.push(call)
       const path = new URL(call.url, 'http://localhost').pathname
       if (path.endsWith('/admin/hotels')) {
-        return jsonResponse([{ id: 'h1', name: '示例酒店', enabled: true, currency: 'CNY' }])
+        return jsonResponse(hotelsBody)
       }
       if (path.endsWith('/admin/reports/revenue/export')) {
         return csvResponse('date,amount\n2027-01-01,10000')
@@ -129,9 +132,25 @@ async function mountView() {
   return wrapper
 }
 
+/** 报表总金额的展示节点（`MoneyText` 是页面唯一的金额出口，带 data-* 便于断言） */
+function moneyText(wrapper: VueWrapper) {
+  return wrapper.find('.money-text')
+}
+
+/** 打开币种下拉并读取选项文案（选项挂在 body 上的浮层里） */
+async function openCurrencyOptions(wrapper: VueWrapper): Promise<string[]> {
+  const select = wrapper.findComponent(ElSelect)
+  await select.find('.el-select__wrapper').trigger('click')
+  await flushPromises()
+  return Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).map(
+    (item) => item.textContent?.trim() ?? '',
+  )
+}
+
 beforeEach(() => {
   calls.length = 0
   revenueResponses = []
+  hotelsBody = [{ id: 'h1', name: '示例酒店', enabled: true, currency: 'CNY' }]
   resetHotelStore()
   // 先把门店上下固定下来：否则 `loadHotels()` 落定门店时会再触发一次重查询，
   // 请求计数与响应队列都会与用例意图错位
@@ -305,5 +324,109 @@ describe('ReportsView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain(formatCurrency(999900, 'CNY'))
     expect(wrapper.text()).not.toContain(formatCurrency(12000000, 'CNY'))
+  })
+
+  it('USD 门店报表默认按报表币种展示，不出现 CNY 换算', async () => {
+    revenueResponses = [() => jsonResponse({ ...report, currency: 'USD' })]
+
+    const wrapper = await mountView()
+
+    const money = moneyText(wrapper)
+    expect(money.attributes('data-native-currency')).toBe('USD')
+    expect(money.attributes('data-currency')).toBe('USD')
+    expect(money.attributes('data-estimated')).toBe('false')
+    expect(wrapper.text()).toContain(formatCurrency(12000000, 'USD'))
+    // KPI 与两个图表的刻度 / aria-label 都不该出现按 CNY 换算后的金额
+    expect(wrapper.text()).not.toContain(formatCurrency(12000000, 'CNY'))
+    const charts = wrapper.findAll('svg[role="img"]')
+    expect(charts[0]?.attributes('aria-label')).toContain(formatCurrency(12000000, 'USD'))
+    expect(charts[0]?.attributes('aria-label')).not.toContain('¥')
+    // 下拉占位文案说明当前报表币种
+    expect(wrapper.findComponent(ElSelect).props('placeholder')).toBe('USD（本币）')
+  })
+
+  it('手动选择 CNY 后才换算并标注「估算」', async () => {
+    setExchangeRates({
+      baseCurrency: 'CNY',
+      rates: [{ currency: 'USD', ratePerCny: 7.2, updatedAt: '2027-01-01T00:00:00.000Z' }],
+    })
+    // 报表币种与门店币种无关：切币种不会让服务端改回 CNY
+    revenueResponses = [() => jsonResponse({ ...report, currency: 'USD' })]
+    revenueResponses.push(() => jsonResponse({ ...report, currency: 'USD' }))
+
+    const wrapper = await mountView()
+    expect(moneyText(wrapper).attributes('data-currency')).toBe('USD')
+    expect(wrapper.text()).not.toContain('按设置汇率估算')
+
+    wrapper.findComponent(ElSelect).vm.$emit('update:modelValue', 'CNY')
+    await flushPromises()
+
+    const money = moneyText(wrapper)
+    expect(money.attributes('data-native-currency')).toBe('USD')
+    expect(money.attributes('data-currency')).toBe('CNY')
+    expect(money.attributes('data-estimated')).toBe('true')
+    expect(wrapper.text()).toContain('按设置汇率估算')
+    // 12000000 分 USD ÷ 7.2 = 1666667 分 CNY
+    expect(wrapper.text()).toContain(formatCurrency(Math.round(12000000 / 7.2), 'CNY'))
+    expect(revenueCalls()[1]?.searchParams.get('displayCurrency')).toBe('CNY')
+  })
+
+  it('币种下拉包含报表币种，即便汇率表里没有它', async () => {
+    // 汇率表只有基准币 CNY，没有门店币种 JPY
+    setExchangeRates({ baseCurrency: 'CNY', rates: [] })
+    revenueResponses = [() => jsonResponse({ ...report, currency: 'JPY' })]
+
+    const wrapper = await mountView()
+    const options = await openCurrencyOptions(wrapper)
+
+    // 报表币种（本币）排首位，汇率表里的基准币仍在，且不重复
+    expect(options[0]).toBe('JPY（本币）')
+    expect(options).toContain('CNY')
+    expect(new Set(options).size).toBe(options.length)
+  })
+
+  it('切换门店后重置手动币种，默认展示新门店的报表币种', async () => {
+    setExchangeRates({
+      baseCurrency: 'CNY',
+      rates: [{ currency: 'USD', ratePerCny: 7.2, updatedAt: '2027-01-01T00:00:00.000Z' }],
+    })
+    hotelsBody = [
+      { id: 'h1', name: '上海示例酒店', enabled: true, currency: 'CNY' },
+      { id: 'h2', name: '纽约示例酒店', enabled: true, currency: 'USD' },
+    ]
+    revenueResponses = [
+      () => jsonResponse({ ...report, currency: 'CNY' }),
+      () => jsonResponse({ ...report, currency: 'CNY' }),
+      () => jsonResponse({ ...report, hotelId: 'h2', currency: 'USD' }),
+    ]
+
+    const wrapper = await mountView()
+    const select = wrapper.findComponent(ElSelect)
+    select.vm.$emit('update:modelValue', 'USD')
+    await flushPromises()
+
+    // 手动选了 USD：CNY 报表按汇率估算展示
+    const before = moneyText(wrapper)
+    expect(before.attributes('data-native-currency')).toBe('CNY')
+    expect(before.attributes('data-estimated')).toBe('true')
+    expect(revenueCalls()[1]?.searchParams.get('displayCurrency')).toBe('USD')
+
+    // 切到 USD 门店（与顶栏切店是同一条通路）
+    expect(setCurrentHotel('h2')).toBe(true)
+    await flushPromises()
+
+    // 手动选择被重置，默认跟随新门店的报表币种
+    expect(select.props('modelValue')).toBe('')
+    const after = moneyText(wrapper)
+    expect(after.attributes('data-native-currency')).toBe('USD')
+    expect(after.attributes('data-currency')).toBe('USD')
+    expect(after.attributes('data-estimated')).toBe('false')
+    expect(wrapper.text()).toContain(formatCurrency(12000000, 'USD'))
+    expect(wrapper.text()).not.toContain(formatCurrency(12000000, 'CNY'))
+    expect(wrapper.findComponent(ElSelect).props('placeholder')).toBe('USD（本币）')
+    // 重置 + 重查询在同一次 flush 内完成，切店只发一次请求
+    expect(revenueCalls()).toHaveLength(3)
+    // 重置后不再回传上一家门店的币种
+    expect(revenueCalls().at(-1)?.searchParams.get('displayCurrency')).toBeNull()
   })
 })

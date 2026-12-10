@@ -3,6 +3,7 @@
  * 营收报表 `/admin/reports`（`report:view`，经理与运维）。
  *
  * - 筛选：日期区间（默认本月初至今天）、展示币种、门店（仅运维可切换）；
+ *   展示币种默认跟随报表币种（门店本币），手动选择后才做跨币种估算展示；
  * - KPI：总金额（`MoneyText`）、房晚数、预订数，加载中显示骨架占位；
  * - 图表：`BarChart` 按日金额、`HBarChart` 按房型金额，无数据走 `AsyncSection` 空态；
  * - 导出：`GET /admin/reports/revenue/export?format=csv`，与当前筛选一致，`Blob` 下载。
@@ -39,6 +40,7 @@ const TODAY = hotelToday()
 const MONTH_START = `${TODAY.slice(0, 7)}-01`
 
 const dateRange = ref<string[] | null>([MONTH_START, TODAY])
+/** 手动选择的展示币种；空串表示跟随报表币种（门店本币），切店时重置 */
 const displayCurrency = ref<string>('')
 
 const report = ref<RevenueReport | null>(null)
@@ -61,9 +63,38 @@ const range = computed<{ from: string; to: string }>(() => {
   return { from: from || MONTH_START, to: to || TODAY }
 })
 
-const currencyOptions = computed(() => selectableCurrencies())
-/** 目标展示币种：页面选择优先，否则按本币 */
-const targetCurrency = computed(() => displayCurrency.value || rates.baseCurrency)
+/** 报表币种（门店本币）；报表尚未加载时回落到汇率基准币 */
+const reportCurrency = computed(() => report.value?.currency ?? rates.baseCurrency)
+
+/**
+ * 可选币种：报表币种必须在列表里。
+ * `selectableCurrencies()` 只给出汇率基准币与已配置汇率的币种，而门店币种未必在汇率表里
+ * （例如 USD 门店没配美元汇率），只列汇率表会让下拉里找不到报表正在使用的币种。
+ * 报表币种固定排首位（「本币」优先），其余按汇率表顺序去重，顺序稳定。
+ */
+const currencyOptions = computed(() => {
+  const native = report.value?.currency
+  const candidates = native ? [native, ...selectableCurrencies()] : selectableCurrencies()
+  return [...new Set(candidates)]
+})
+
+/**
+ * 目标展示币种：页面手动选择优先，否则跟随报表币种（门店本币），最后回落到汇率基准币。
+ * 报表金额以门店本币入库，默认就该按该币种展示，而不是按汇率基准币 CNY 换算。
+ */
+const targetCurrency = computed(
+  () => displayCurrency.value || report.value?.currency || rates.baseCurrency,
+)
+
+/** 币种文案：报表币种（本币）加注「（本币）」，其余只显示代码 */
+function currencyLabel(currency: string): string {
+  return currency === reportCurrency.value ? `${currency}（本币）` : currency
+}
+
+/** 币种下拉的占位文案：报表加载后显示报表币种，加载前只说「本币」 */
+const currencyPlaceholder = computed(() =>
+  report.value?.currency ? `${report.value.currency}（本币）` : '本币',
+)
 
 const byDate = computed(() => report.value?.byDate ?? [])
 const byRoomType = computed(() => report.value?.byRoomType ?? [])
@@ -75,8 +106,6 @@ const barData = computed(() =>
 const hbarData = computed(() =>
   byRoomType.value.map((item) => ({ label: item.roomTypeName, value: item.amountCents })),
 )
-
-const reportCurrency = computed(() => report.value?.currency ?? rates.baseCurrency)
 
 /**
  * 金额格式化（刻度、柱子提示与无障碍文案共用）。
@@ -169,18 +198,27 @@ async function handleExport(): Promise<void> {
   }
 }
 
-/** 运维在页面内切店：只改门店上下文，重查询由 `watchCurrentHotel` 触发 */
+/** 运维在页面内切店：只改门店上下文，重查询由查询键监听触发 */
 function handleHotelChange(value: string): void {
   setCurrentHotel(value)
 }
 
-/** 区间与币种变化都重新查询；区间用拼接字符串比较，一次改动只触发一次请求 */
-watch(
-  () => `${range.value.from}|${range.value.to}`,
-  () => void load(),
+/**
+ * 切店后上一家门店的手动币种选择不再适用，重置为空以便跟随新门店的报表币种。
+ * 必须注册在查询键监听之前：同一轮 flush 里先清空币种，查询键只变一次，只发一次请求。
+ */
+watchCurrentHotel(() => {
+  displayCurrency.value = ''
+})
+
+/**
+ * 重新查询的触发键：区间 / 币种 / 门店任一变化都重新查询。
+ * 拼接字符串比较，一次改动只触发一次请求。
+ */
+const queryKey = computed(
+  () => `${range.value.from}|${range.value.to}|${displayCurrency.value}|${currentHotelId() ?? ''}`,
 )
-watch(displayCurrency, () => void load())
-watchCurrentHotel(() => void load())
+watch(queryKey, () => void load())
 
 onMounted(() => {
   void loadHotels()
@@ -219,11 +257,16 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
 
       <label class="filter">
         <span class="filter__label">展示币种</span>
-        <ElSelect v-model="displayCurrency" placeholder="本币" clearable aria-label="展示币种">
+        <ElSelect
+          v-model="displayCurrency"
+          :placeholder="currencyPlaceholder"
+          clearable
+          aria-label="展示币种"
+        >
           <ElOption
             v-for="currency in currencyOptions"
             :key="currency"
-            :label="currency === rates.baseCurrency ? `${currency}（本币）` : currency"
+            :label="currencyLabel(currency)"
             :value="currency"
           />
         </ElSelect>
