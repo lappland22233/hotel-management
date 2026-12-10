@@ -71,10 +71,15 @@ export interface LoginInput {
   hotelId?: string
 }
 
-/** 公开门店列表项（`GET /public/hotels`），登录页用于选择门店 */
+/**
+ * 公开门店列表项（`GET /public/hotels`），登录页用于选择门店。
+ * `enabled` 为 `false` 表示门店已停用：仅 `?includeDisabled=true` 时才会出现在列表里，
+ * 登录页仍允许选择它，用来区分「停用门店的运维」与「启用门店的同名账号」。
+ */
 export interface PublicHotel {
   id: string
   name: string
+  enabled: boolean
 }
 
 /**

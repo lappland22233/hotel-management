@@ -5,6 +5,8 @@
  * 另覆盖门店选择：多家门店显示下拉但默认不选（默认选中会把员工投到别家门店，
  * 表现为难以自查的 401）、选择后随请求发送所选 `hotelId`、一家门店隐藏下拉但仍提交 `hotelId`、
  * 服务端要求选择门店时把错误挂在门店字段并聚焦下拉，以及门店列表失败不阻塞登录。
+ * 门店列表带 `includeDisabled=true`（含停用门店）：停用门店在下拉里标注「（已停用）」且允许选择，
+ * 用于区分「停用门店的运维」与「启用门店的同名同密码账号」；唯一门店已停用时反而不能带 `hotelId`。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -579,6 +581,124 @@ describe('LoginView 门店选择', () => {
     await submitCredentials(wrapper)
 
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
+    expect(useSession().status).toBe('authenticated')
+  })
+})
+
+/** 打开门店下拉并读取选项文案（选项挂在 body 上的浮层里） */
+async function openHotelOptions(wrapper: VueWrapper): Promise<string[]> {
+  const select = wrapper.findComponent(ElSelect)
+  await select.find('.el-select__wrapper').trigger('click')
+  await flushPromises()
+  return Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).map(
+    (item) => item.textContent?.trim() ?? '',
+  )
+}
+
+/** 取出门店列表请求的 URL，用于校验 `includeDisabled` 查询参数 */
+function hotelCalls(mock: ReturnType<typeof stubRoutedFetch>): URL[] {
+  return mock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes('/public/hotels'))
+    .map((url) => new URL(url, 'http://localhost'))
+}
+
+describe('LoginView 停用门店', () => {
+  /** 一家启用 + 一家停用：运维在停用门店、同名同密码前台在启用门店 */
+  const mixedHotels = [
+    { id: 'h1', name: '望江门店', enabled: true },
+    { id: 'h2', name: '老城门店', enabled: false },
+  ]
+
+  it('多店（含停用）默认不选，停用门店标注「（已停用）」但仍可选', async () => {
+    const fetchMock = stubRoutedFetch((url) =>
+      url.includes('/public/hotels')
+        ? jsonResponse({ items: mixedHotels })
+        : jsonResponse(sessionBody),
+    )
+
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+
+    // 登录页必须请求含停用门店的列表，否则停用门店的账号无店可选
+    expect(hotelCalls(fetchMock)[0]?.searchParams.get('includeDisabled')).toBe('true')
+
+    expect(wrapper.find('.el-select').exists()).toBe(true)
+    expect(hotelPlaceholder(wrapper)).toBe('请选择门店')
+
+    const options = await openHotelOptions(wrapper)
+    expect(options).toContain('望江门店')
+    expect(options).toContain('老城门店（已停用）')
+    // 停用门店只是被标注，不是被禁用：选项本身可点选
+    const disabledOption = Array.from(
+      document.body.querySelectorAll('.el-select-dropdown__item'),
+    ).find((item) => item.textContent?.includes('老城门店'))
+    expect(disabledOption?.className).not.toContain('is-disabled')
+
+    // 默认不选 → 请求不带 hotelId，交给服务端按密码匹配集合判定
+    await submitCredentials(wrapper)
+    expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
+    wrapper.unmount()
+  })
+
+  it('选择停用门店后登录请求带该门店 ID（用于区分同名同密码账号）', async () => {
+    const fetchMock = stubRoutedFetch((url) =>
+      url.includes('/public/hotels')
+        ? jsonResponse({ items: mixedHotels })
+        : jsonResponse(sessionBody),
+    )
+
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+
+    await chooseHotel(wrapper, 'h2')
+    expect(hotelPlaceholder(wrapper)).toBe('老城门店（已停用）')
+
+    await submitCredentials(wrapper)
+
+    expect(loginBodies(fetchMock)).toEqual([
+      { username: 'front', password: 'secret', hotelId: 'h2' },
+    ])
+    expect(useSession().status).toBe('authenticated')
+  })
+
+  it('唯一门店已停用时隐藏下拉，且请求体不带 hotelId', async () => {
+    const fetchMock = stubRoutedFetch((url) =>
+      url.includes('/public/hotels')
+        ? jsonResponse({ items: [{ id: 'disabled-only', name: '停用门店', enabled: false }] })
+        : jsonResponse(sessionBody),
+    )
+
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+
+    expect(wrapper.find('.el-select').exists()).toBe(false)
+    expect(formLabels(wrapper)).not.toContain('门店')
+
+    await submitCredentials(wrapper)
+
+    // 不能把停用门店硬塞给别的门店的账号
+    expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
+    expect(useSession().status).toBe('authenticated')
+  })
+
+  it('唯一门店启用时隐藏下拉，但仍自动带上该门店 ID（回归）', async () => {
+    const fetchMock = stubRoutedFetch((url) =>
+      url.includes('/public/hotels')
+        ? jsonResponse({ items: [{ id: 'enabled-only', name: '唯一启用门店', enabled: true }] })
+        : jsonResponse(sessionBody),
+    )
+
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+
+    expect(wrapper.find('.el-select').exists()).toBe(false)
+
+    await submitCredentials(wrapper)
+
+    expect(loginBodies(fetchMock)).toEqual([
+      { username: 'front', password: 'secret', hotelId: 'enabled-only' },
+    ])
     expect(useSession().status).toBe('authenticated')
   })
 })

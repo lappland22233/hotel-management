@@ -430,3 +430,130 @@ describe('ReportsView', () => {
     expect(revenueCalls().at(-1)?.searchParams.get('displayCurrency')).toBeNull()
   })
 })
+
+/** 切换展示币种（与服务端返回 `converted` 的场景配合使用） */
+async function selectCurrency(wrapper: VueWrapper, currency: string): Promise<void> {
+  const select = wrapper.findComponent(ElSelect)
+  select.vm.$emit('update:modelValue', currency)
+  select.vm.$emit('change', currency)
+  await flushPromises()
+}
+
+/** 从「US$15,000.00」这类金额文案里取出「分」，用于校验图表合计 */
+function centsFromText(text: string): number {
+  return Math.round(Number(text.replace(/[^\d.]/g, '')) * 100)
+}
+
+/** 某个图表里所有柱子金额之和（分）；柱子文案形如「2027-01-01：US$1,390,000.00」 */
+function barSum(wrapper: VueWrapper, selector: string): number {
+  return wrapper
+    .findAll(selector)
+    .map((node) => {
+      const text = node.text()
+      const amount = text.includes('：') ? text.slice(text.indexOf('：') + 1) : text
+      return centsFromText(amount)
+    })
+    .reduce((sum, value) => sum + value, 0)
+}
+
+/** 刷新前的旧汇率：1 CNY = 0.278 USD，用它重算 215,827.34 元会得到 60,000.00 USD */
+const STALE_USD_RATE = 0.278
+
+/**
+ * 后端已按**当前**汇率折算好的报表：本币 CNY 合计 2,158,273.40 元 → 30,000.00 USD。
+ * 分组之和与本币合计一致（契约保证），因此等比缩放后图表合计应等于 `converted.totalCents`。
+ */
+const convertedReport = {
+  ...report,
+  totalCents: 21582734,
+  byDate: [
+    { date: '2027-01-01', nights: 10, amountCents: 10000000 },
+    { date: '2027-01-02', nights: 5, amountCents: 11582734 },
+  ],
+  byRoomType: [
+    { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 15000000 },
+    { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 6582734 },
+  ],
+  converted: { currency: 'USD', ratePerCny: 0.139, totalCents: 3000000 },
+}
+
+describe('ReportsView 后端折算金额', () => {
+  beforeEach(() => {
+    setExchangeRates({
+      baseCurrency: 'CNY',
+      rates: [
+        { currency: 'USD', ratePerCny: STALE_USD_RATE, updatedAt: '2026-12-01T00:00:00.000Z' },
+      ],
+    })
+    // 首次（本币）与切到 USD 后各一次，两次都是同一份「后端已折算」的响应
+    revenueResponses = [() => jsonResponse(convertedReport), () => jsonResponse(convertedReport)]
+  })
+
+  it('刷新后 KPI 用 converted.totalCents，不用缓存汇率重算', async () => {
+    const wrapper = await mountView()
+    await selectCurrency(wrapper, 'USD')
+
+    // 请求确实带上了展示币种，页面数字来自本次响应
+    expect(revenueCalls().at(-1)?.searchParams.get('displayCurrency')).toBe('USD')
+
+    const money = moneyText(wrapper)
+    expect(wrapper.text()).toContain(formatCurrency(3000000, 'USD'))
+    // 旧缓存汇率（0.278）算出来是 60,000.00 USD，必须完全不出现
+    expect(wrapper.text()).not.toContain(formatCurrency(6000000, 'USD'))
+    expect(money.attributes('data-currency')).toBe('USD')
+    // 换算发生在后端，前端只是展示，仍保留「估算」标注
+    expect(money.attributes('data-estimated')).toBe('true')
+    // 无障碍文案与 KPI 同口径
+    const charts = wrapper.findAll('svg[role="img"]')
+    expect(charts[0]?.attributes('aria-label')).toContain(formatCurrency(3000000, 'USD'))
+    expect(charts[1]?.attributes('aria-label')).toContain(formatCurrency(3000000, 'USD'))
+    expect(charts[1]?.attributes('aria-label')).not.toContain(formatCurrency(6000000, 'USD'))
+  })
+
+  it('图表金额按比例缩放，合计与 KPI 一致', async () => {
+    const wrapper = await mountView()
+    await selectCurrency(wrapper, 'USD')
+
+    // 每组金额 = 原值 × converted.totalCents / totalCents，允许每根柱子 1 分的取整误差
+    const byDateSum = barSum(wrapper, '.bar-chart__bar title')
+    const byRoomTypeSum = barSum(wrapper, '.hbar-chart__value')
+    expect(Math.abs(byDateSum - 3000000)).toBeLessThanOrEqual(2)
+    expect(Math.abs(byRoomTypeSum - 3000000)).toBeLessThanOrEqual(2)
+  })
+
+  it('没有 converted 时按报表币种原样展示（回归）', async () => {
+    revenueResponses = [() => jsonResponse({ ...report, currency: 'USD' })]
+
+    const wrapper = await mountView()
+    await flushPromises()
+
+    const money = moneyText(wrapper)
+    expect(money.attributes('data-native-currency')).toBe('USD')
+    expect(money.attributes('data-currency')).toBe('USD')
+    expect(money.attributes('data-estimated')).toBe('false')
+    expect(wrapper.text()).toContain(formatCurrency(12000000, 'USD'))
+    expect(wrapper.text()).not.toContain('按设置汇率估算')
+  })
+
+  it('totalCents 为 0 时图表不出现除零或 NaN', async () => {
+    const emptyReport = {
+      ...convertedReport,
+      totalCents: 0,
+      nights: 0,
+      reservations: 0,
+      byDate: [{ date: '2027-01-01', nights: 0, amountCents: 0 }],
+      byRoomType: [{ roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 0, amountCents: 0 }],
+      converted: { currency: 'USD', ratePerCny: 0.139, totalCents: 0 },
+    }
+    revenueResponses = [() => jsonResponse(emptyReport), () => jsonResponse(emptyReport)]
+
+    const wrapper = await mountView()
+    await selectCurrency(wrapper, 'USD')
+
+    expect(wrapper.text()).not.toContain('NaN')
+    expect(wrapper.text()).not.toContain('Infinity')
+    expect(wrapper.text()).toContain(formatCurrency(0, 'USD'))
+    expect(barSum(wrapper, '.bar-chart__bar title')).toBe(0)
+    expect(barSum(wrapper, '.hbar-chart__value')).toBe(0)
+  })
+})

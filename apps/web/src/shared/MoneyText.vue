@@ -5,7 +5,9 @@
  * - 传输层金额一律是「分」，币种为 ISO 4217；本组件是本项目唯一的金额展示出口；
  * - 默认按记录自带币种展示；传入 `displayCurrency`（或顶栏选了展示币种）时按设置汇率折算，
  *   并标注「按设置汇率估算」；
- * - **汇率缺失时绝不按 1:1 换算**：回落为本币并提示「未设置汇率」。
+ * - **汇率缺失时绝不按 1:1 换算**：回落为本币并提示「未设置汇率」；
+ * - 金额已由服务端按当前汇率折算好时（报表 `converted`），调用方直接传入该币种金额并把
+ *   `estimated` 置 true：不再用前端缓存的汇率重算，但仍保留「估算」标注。
  */
 import { computed } from 'vue'
 
@@ -19,6 +21,11 @@ const props = defineProps<{
   currency: string
   /** 目标展示币种；不传则使用顶栏的全局选择 */
   displayCurrency?: string | null
+  /**
+   * 强制标注「按设置汇率估算」。
+   * 用于金额已经由服务端折算到目标币种的场景：此时无需前端换算，展示的仍是估算值。
+   */
+  estimated?: boolean
 }>()
 
 const rates = useExchangeRates()
@@ -30,8 +37,8 @@ const conversion = computed(() =>
   convertCents(props.amountCents, props.currency, targetCurrency.value),
 )
 
-/** 仅当真正发生了跨币种换算时才加「估算」标注 */
-const estimated = computed(() => conversion.value.kind === 'converted')
+/** 跨币种换算过，或调用方声明该金额是服务端折算估算值时，都加「估算」标注 */
+const estimated = computed(() => conversion.value.kind === 'converted' || props.estimated === true)
 const missingRate = computed(() => conversion.value.kind === 'missing')
 
 const displayText = computed(() => {

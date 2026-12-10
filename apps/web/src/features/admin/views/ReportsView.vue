@@ -8,6 +8,12 @@
  * - 图表：`BarChart` 按日金额、`HBarChart` 按房型金额，无数据走 `AsyncSection` 空态；
  * - 导出：`GET /admin/reports/revenue/export?format=csv`，与当前筛选一致，`Blob` 下载。
  *
+ * 金额口径：后端返回的 `converted` 已经按**当前**汇率折算好（与 CSV 导出同源）。
+ * 只要 `converted.currency` 等于目标展示币种，KPI 与图表就一律采用它，
+ * 图表按 `converted.totalCents / totalCents` 等比缩放以保持合计一致——
+ * 绝不拿前端缓存的汇率再算一遍：缓存可能是刷新前的旧汇率，
+ * 会导致页面与 CSV / 接口对不上（接口 30,000 USD、页面 60,000 USD）。
+ *
  * 竞态：切换筛选会连发多次请求，用递增序号丢弃过期响应，避免慢请求覆盖新结果。
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -100,18 +106,69 @@ const byDate = computed(() => report.value?.byDate ?? [])
 const byRoomType = computed(() => report.value?.byRoomType ?? [])
 const hasCharts = computed(() => byDate.value.length > 0 || byRoomType.value.length > 0)
 
+/**
+ * 服务端折算结果，仅当币种与目标展示币种一致时才采用。
+ * 不一致（例如报表刚切换币种、响应还没回来）时按报表币种原样展示，不猜一个别的币种。
+ */
+const serverConverted = computed(() => {
+  const value = report.value?.converted
+  if (!value || value.currency !== targetCurrency.value) {
+    return null
+  }
+  return value
+})
+
+/** KPI 总金额与币种：优先用后端按当前汇率折算的结果，缺失时回落到报表本币 */
+const totalAmountCents = computed(
+  () => serverConverted.value?.totalCents ?? report.value?.totalCents ?? 0,
+)
+const totalAmountCurrency = computed(() => serverConverted.value?.currency ?? reportCurrency.value)
+
+/**
+ * 展示的金额是否属于「跨币种估算」。
+ * 服务端折算过且目标币种与本币不同时仍要标注「估算」，只是换算发生在后端。
+ */
+const totalIsEstimate = computed(
+  () => serverConverted.value !== null && totalAmountCurrency.value !== reportCurrency.value,
+)
+
+/**
+ * 图表金额：把分组金额按 KPI 的比例缩放，保证「图表合计 = KPI」。
+ * 后端已保证 `totalCents` 与两个分组之和一致，因此缩放只用于对齐四舍五入差异；
+ * `totalCents === 0` 时不做除法，直接归零（避免 NaN / Infinity）。
+ */
+function chartAmount(amountCents: number): number {
+  const result = serverConverted.value
+  if (!result) {
+    return amountCents
+  }
+  const nativeTotal = report.value?.totalCents ?? 0
+  if (nativeTotal <= 0) {
+    return 0
+  }
+  return Math.round((amountCents * result.totalCents) / nativeTotal)
+}
+
 const barData = computed(() =>
-  byDate.value.map((item) => ({ label: item.date, value: item.amountCents })),
+  byDate.value.map((item) => ({ label: item.date, value: chartAmount(item.amountCents) })),
 )
 const hbarData = computed(() =>
-  byRoomType.value.map((item) => ({ label: item.roomTypeName, value: item.amountCents })),
+  byRoomType.value.map((item) => ({
+    label: item.roomTypeName,
+    value: chartAmount(item.amountCents),
+  })),
 )
 
 /**
  * 金额格式化（刻度、柱子提示与无障碍文案共用）。
- * 换算统一走共享的 `convertCents`，缺汇率时回落本币，绝不按 1:1 静默换算。
+ * - 服务端折算过：图表数据已在目标币种，直接按该币种格式化，不再乘前端缓存的汇率；
+ * - 否则走共享的 `convertCents`，缺汇率时回落本币，绝不按 1:1 静默换算。
  */
 function formatAmount(cents: number): string {
+  const result = serverConverted.value
+  if (result) {
+    return formatCurrency(cents, result.currency)
+  }
   const converted = convertCents(cents, reportCurrency.value, targetCurrency.value)
   if (converted.kind === 'missing') {
     return formatCurrency(cents, reportCurrency.value)
@@ -119,15 +176,15 @@ function formatAmount(cents: number): string {
   return formatCurrency(converted.amountCents, converted.currency)
 }
 
-const barAriaLabel = computed(() => {
-  const total = report.value?.totalCents ?? 0
-  return `按日营收柱状图：${range.value.from} 至 ${range.value.to}，共 ${byDate.value.length} 天，合计 ${formatAmount(total)}`
-})
+const barAriaLabel = computed(
+  () =>
+    `按日营收柱状图：${range.value.from} 至 ${range.value.to}，共 ${byDate.value.length} 天，合计 ${formatAmount(totalAmountCents.value)}`,
+)
 
-const hbarAriaLabel = computed(() => {
-  const total = report.value?.totalCents ?? 0
-  return `按房型营收条形图：${byRoomType.value.length} 个房型，合计 ${formatAmount(total)}`
-})
+const hbarAriaLabel = computed(
+  () =>
+    `按房型营收条形图：${byRoomType.value.length} 个房型，合计 ${formatAmount(totalAmountCents.value)}`,
+)
 
 /** 把失败态翻译成能指导下一步的文案：400 / 403 / 网络失败分开说 */
 function describeFailure(error: unknown): string {
@@ -307,9 +364,10 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
           <span v-if="loading" class="kpi__skeleton" role="status">加载中…</span>
           <MoneyText
             v-else
-            :amount-cents="report?.totalCents ?? 0"
-            :currency="reportCurrency"
+            :amount-cents="totalAmountCents"
+            :currency="totalAmountCurrency"
             :display-currency="targetCurrency"
+            :estimated="totalIsEstimate"
           />
         </p>
         <p class="kpi__hint">{{ range.from }} 至 {{ range.to }}</p>

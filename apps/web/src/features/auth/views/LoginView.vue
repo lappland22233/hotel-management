@@ -6,8 +6,14 @@
  * 同一失败原因只保留一处主提示：会话恢复失败只用黄色警示卡，提交失败只用红色错误条。
  *
  * 门店：账号在门店内唯一、跨店可同名，所以登录前要先确定门店。
- * 挂载时读取公开门店列表：多家时显示下拉且**默认不选**（选择是可选而非必填），
- * 一家时隐藏下拉但仍自动带上该 ID；列表拿不到不阻塞登录（不带 `hotelId`，由服务端按唯一账号处理）。
+ * 挂载时读取公开门店列表（`includeDisabled=true`，停用门店一并列出）：多家时显示下拉且**默认不选**
+ * （选择是可选而非必填），一家时隐藏下拉，但只有该门店启用时才自动带上该 ID；
+ * 列表拿不到不阻塞登录（不带 `hotelId`，由服务端按唯一账号处理）。
+ *
+ * 为什么要把停用门店也列出来：服务端按「密码匹配的账号集合」判定，运维所属门店可能已被停用，
+ * 而唯一启用门店里恰有同名同密码的前台。若下拉只列启用门店，用户就没有可选项去指定停用门店，
+ * 服务端只能一直回 400「请选择门店」。停用门店因此标注「（已停用）」但**允许选择**——
+ * 选择在这里只表示账号归属，不代表门店可用（能否写由各管理接口判定）。
  *
  * 多店为什么不预选第一家：门店按名称排序，默认选中会把员工投到别家门店，
  * 服务端只能回 401「账号或密码错误」，用户几乎无法意识到是门店选错。
@@ -56,7 +62,7 @@ const errorMessage = ref<string | null>(null)
 const retryAfter = ref<number | null>(null)
 const restoring = ref(false)
 
-/** 启用门店（`GET /public/hotels`），未加载或加载失败时为空 */
+/** 门店列表（`GET /public/hotels?includeDisabled=true`，含停用门店），未加载或加载失败时为空 */
 const hotels = ref<PublicHotel[]>([])
 /** 选中的门店；为空串表示不发送 `hotelId`（多店默认不选，单店才自动带） */
 const hotelId = ref('')
@@ -65,26 +71,41 @@ const hotelFieldError = ref<string | null>(null)
 /** 门店下拉实例，用于在服务端要求选店时把焦点送过去 */
 const hotelSelectRef = ref<InstanceType<typeof ElSelect> | null>(null)
 
-/** 只有一家门店时不需要选择，隐藏下拉但仍提交该门店的 `id` */
+/** 只有一家门店时不需要选择，隐藏下拉（该门店启用时仍提交它的 `id`，见 `defaultHotelId`） */
 const showHotelSelect = computed(() => hotels.value.length > 1)
 
+/** 停用门店在下拉里加标注：既提醒状态，又不妨碍选中它来区分同名同密码账号 */
+function hotelLabel(hotel: PublicHotel): string {
+  return hotel.enabled ? hotel.name : `${hotel.name}（已停用）`
+}
+
 /**
- * 读取公开门店列表。
+ * 读取公开门店列表（含停用门店）。
  * 这是登录的辅助信息，失败时静默降级（不带 `hotelId`），不能阻塞登录。
  */
 async function loadHotels(): Promise<void> {
   try {
-    const items = await fetchPublicHotels()
+    const items = await fetchPublicHotels({ includeDisabled: true })
     hotels.value = items
     // 保留仍然有效的选择；只有唯一门店时归属明确，直接带上它，多家时保持「未选择」
     const stillValid = items.some((hotel) => hotel.id === hotelId.value)
     if (!stillValid) {
-      hotelId.value = items.length === 1 ? (items[0]?.id ?? '') : ''
+      hotelId.value = defaultHotelId(items)
     }
   } catch {
     hotels.value = []
     hotelId.value = ''
   }
+}
+
+/**
+ * 唯一门店且启用时才自动带上 `id`。
+ * 唯一门店已停用时必须留空：此时账号可能属于别的门店（例如唯一启用门店中的同名员工），
+ * 硬塞一个停用门店会把别人的登录请求带偏。
+ */
+function defaultHotelId(items: PublicHotel[]): string {
+  const only = items.length === 1 ? items[0] : undefined
+  return only?.enabled ? only.id : ''
 }
 
 /** 把焦点送到门店下拉：用户看到「请选择门店」后可直接操作，不必自己找控件 */
@@ -371,7 +392,7 @@ async function clearReasonFromUrl(): Promise<void> {
             <ElOption
               v-for="hotel in hotels"
               :key="hotel.id"
-              :label="hotel.name"
+              :label="hotelLabel(hotel)"
               :value="hotel.id"
             />
           </ElSelect>
