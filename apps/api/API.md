@@ -195,7 +195,7 @@ type RoomStatusItem = Pick<Room, 'roomNumber' | 'roomTypeId' | 'floor'> & {
 ```
 
 - `capacity` 是正整数。房型创建时，省略的描述为 `""`，设施和图片分别为空数组。房号唯一。新房间默认 `maintenance: false`、`cleaningStatus: "clean"`，清洁状态由业务操作更新。
-- 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。入住中按**实际占用窗口**判断：已入住的记录从实际入住当天（提前入住即今天）开始占用，计划离店日已过的在住记录仍占住今天，因此在住房间在查询「今天」时一定显示入住中；计划离店日当天起不再算入住中。已预订按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
+- 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。入住中按**实际占用窗口**判断：已入住的记录从**实际入住当天**（提前入住即办理入住当天，不随查询日期移动）开始占用，到计划离店日当天为止；若计划离店日已到但客人尚未退房，当天仍显示入住中，退房后转为待清洁。已预订按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
 - 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。
 - 停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`；停用或置维修（`enabled: false`、`maintenance: true`）后，按**实际占用**逐晚校验该房型剩余可用房量（已启用且未维修，且考虑换房型时旧/新房型两侧），任一晚需求大于供给即 409，并指出日期。「今天」按门店时区计算，逾期未退的在住记录占用到实际退房为止。
 
@@ -224,6 +224,8 @@ type ReservationSummary = Omit<ReservationInput, 'contactPhone'> & {
 type Reservation = ReservationSummary & {
   contactPhone: string
   checkedInAt: string | null
+  /** 实际入住日期（门店时区 `YYYY-MM-DD`）；提前入住时早于 checkinDate，库存与房态占用从这一天起算 */
+  checkedInDate: string | null
   checkedInBy: string | null
   checkedOutAt: string | null
   checkedOutBy: string | null
@@ -231,7 +233,7 @@ type Reservation = ReservationSummary & {
 ```
 
 - 新建预订为 `reserved`，`roomId` 为 `null`，在入住时绑定房间。状态只允许 `reserved → checked_in → checked_out` 或 `reserved → cancelled`。只有 `reserved` 可修改。办理动作由服务端记录员工 ID 与时间，列表省略电话，详情及写响应按权限返回联系人信息。
-- 创建、修改和取消预订时在事务内调整对应日期的房型库存。入住时校验房型、日期、房间启用、清洁、维修及重叠占用；同一房间只要还有其他未退房的在住记录就不能再办理入住（与日期区间是否重叠无关），返回 409 `ROOM_UNAVAILABLE`。退房和房间设为待清洁在同一事务完成。并发请求不能重复占用同一库存或房间。
+- 创建、修改和取消预订时在事务内调整对应日期的房型库存。入住时校验房型、日期、房间启用、清洁、维修及重叠占用；同一房间只要还有其他未退房的在住记录就不能再办理入住（与日期区间是否重叠无关），返回 409 `ROOM_UNAVAILABLE`。**提前入住**会从办理入住当天开始新增占用：服务端按「实际入住当天 → max(计划离店日, 今天+1)」重新校验该房型的逐晚库存，若新增房晚已被售出（例如当天已有另一位客人占用最后一间房），提前入住返回 409 `ROOM_UNAVAILABLE`，不能挤占当天已确认的订单。服务端记录实际入住日期（`checkedInDate`），后续库存与房态都以该日期为占用起点，不随查询日期移动。退房和房间设为待清洁在同一事务完成。并发请求不能重复占用同一库存或房间。
 - 新建预订、取消、入住和退房须发送 `Idempotency-Key`。缺少该头返回 400 `VALIDATION_ERROR`。前端一次业务提交生成一个键，网络重试复用该键。服务端在同一员工、**同一门店**、方法及具体路径下保证同键同内容只提交一次，并返回已提交的原状态码和响应体。已有键用于不同内容时返回 `IDEMPOTENCY_CONFLICT`。修正表单后发起新操作使用新键。幂等记录与业务写入在同一事务内提交：任一步失败整体回滚，不会出现业务已落库而幂等键未记录、同键重试又下一单的情况。切换门店后同一键属于新的作用域，不会回放另一家门店的旧结果。
 
 ### 员工
@@ -278,7 +280,7 @@ interface AuditLog {
 - `room_types`、`rooms`、`reservations`、`staff` 均带 `hotelId`。普通员工的所有查询与写入自动限定为所属酒店，跨店资源一律返回 404（不泄露存在性）。
 - 管理接口统一接受可选查询参数 `hotelId`：`ops_admin` 用它切换门店；其他角色传入会被忽略并按本店处理。
 - 停用的门店（`enabled: false`）不能再接单：公开房型查询不返回它；指向停用门店的 `hotelId` 在管理查询与 `POST /admin/reservations` 等写接口上一律 404 `NOT_FOUND`（`ops_admin` 可以读取其历史数据用于对账，但不能新建预订/房型/房间）。
-- `GET /public/hotels` 默认只返回启用门店；唯一例外是显式的 `?includeDisabled=true`，为登录页在「停用门店账号与启用门店同名」时提供选择入口，只暴露 `id`、`name`、`enabled`，不暴露任何业务数据。
+- `GET /public/hotels` 默认只返回启用门店；唯一例外是显式的 `?includeDisabled=true`（也接受 `1`），为登录页在「停用门店账号与启用门店同名」时提供选择入口，只暴露 `id`、`name`、`enabled`，不暴露任何业务数据。
 - 停用门店前必须结清在途订单：该门店存在 `reserved` 或 `checked_in` 的预订时，`PATCH /admin/hotels/:id { enabled: false }` 返回 409 `INVALID_STATE`。已停用门店的历史订单仍可通过 `POST /admin/reservations/:id/cancel` 与 `POST /admin/reservations/:id/check-out` 结清（这两个动作不要求门店处于启用状态），但不能再办理入住。
 - `hotel:manage` 的门店详情与编辑仍可用于重新启用停用门店。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。

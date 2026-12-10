@@ -139,6 +139,7 @@ describe('迁移执行器与老库升级', () => {
       '004_multi_hotel.sql',
       '005_hotel_scoped_unique.sql',
       '006_idempotency_hotel.sql',
+      '007_checked_in_date.sql',
     ])
 
     const db = getDb()

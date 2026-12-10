@@ -3,7 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { getDb, withTransaction } from '../../db/index.ts'
 import { nowIso, isValidDateRange } from '../../lib/date.ts'
 import { errors } from '../../http/errors.ts'
-import { hasOccupyingStay, isRoomFree, isRoomTypeAvailable } from '../shared/availability.ts'
+import {
+  checkInOccupancyWindow,
+  findRoomTypeShortageNight,
+  hasOccupyingStay,
+  hotelToday,
+  isRoomFree,
+  isRoomTypeAvailable,
+} from '../shared/availability.ts'
 import { toReservation, toReservationSummary } from '../shared/mappers.ts'
 import type { Reservation, ReservationRow, ReservationSummary } from '../shared/mappers.ts'
 
@@ -189,6 +196,47 @@ function loadRoomStay(roomId: string, hotelId: string): RoomStayRow {
   return row
 }
 
+/** 房型名仅用于错误文案：房型行缺失时退回 id，保证提示仍可定位。 */
+function roomTypeName(roomTypeId: string, hotelId: string): string {
+  const row = getDb()
+    .prepare('SELECT name FROM room_types WHERE id = ? AND hotel_id = ?')
+    .get(roomTypeId, hotelId) as { name: string } | undefined
+  return row?.name ?? roomTypeId
+}
+
+/**
+ * 入住时房型库存不足的提示。
+ *
+ * 只有「实际占用窗口的起点早于计划入住日」才是提前入住新增的房晚，
+ * 这时必须点明「会占用当天已售出的库存」—— 前台看到的不是房型整体售罄，
+ * 而是提前入住这一动作把当天最后一间房（别人已经付过钱的那间）抢掉了。
+ */
+function roomShortageMessage(existing: ReservationRow, hotelId: string, night: string): string {
+  const name = roomTypeName(existing.room_type_id, hotelId)
+  const label = `房型「${name}」（${existing.room_type_id}）`
+  if (night < existing.checkin_date) {
+    return `${night} 当晚${label}已无可用房量：提前入住会占用当天已售出的库存，请先为该房型腾出房间或改约日期`
+  }
+  return `${night} 当晚${label}已无可用房量，请先为该房型腾出房间或改约日期`
+}
+
+/**
+ * 办理入住。
+ *
+ * 校验的是**实际占用窗口**而不是计划区间：`[min(计划入住, 今天), max(计划离店, 今天+1))`
+ * （`checkInOccupancyWindow`，「今天」取门店时区）。提前入住的客人计划入住日还在未来，
+ * 但从今天起就真的住着人 —— 这一晚是**新增**的占用，必须按新窗口重算库存：
+ * - 房型维度逐晚校验：需求 = 本次入住 1 间 + 该房型其他活跃预订（`reserved` / `checked_in`）
+ *   覆盖该晚的数量，供给 = 可入住房间数（`enabled && !maintenance`），
+ *   任一晚需求 > 供给即 409 `ROOM_UNAVAILABLE`。只按计划日期校验会漏掉「今天」这一晚，
+ *   于是当天最后一间房被提前入住占掉，当天客人到场办理入住才 409。
+ * - 房间维度：`isRoomFree` 用双方的实际占用窗口判断重叠（其他预订各自按
+ *   `occupancyWindow` 换算），提前入住同样会把「今天」纳入重叠判断。
+ *
+ * 实际入住日期随后写进 `checked_in_date`：占用起点从此固定，跨过午夜后回查
+ * 已被住过的那一晚不会再变回可用。
+ * 校验与写入在同一事务内完成，并发请求不会同时占到同一份库存或同一间房。
+ */
 export function checkIn(id: string, roomId: string, staffId: string, hotelId: string): Reservation {
   const existing = loadReservationRow(id, hotelId)
   if (existing.status !== 'reserved') {
@@ -210,7 +258,17 @@ export function checkIn(id: string, roomId: string, staffId: string, hotelId: st
     if (hasOccupyingStay(roomId, hotelId, id)) {
       throw errors.roomUnavailable('该房间仍有未退房的客人')
     }
-    if (!isRoomFree(roomId, hotelId, existing.checkin_date, existing.checkout_date, id)) {
+
+    // 实际占用窗口：「今天」按门店时区，提前入住会新增今天这一晚的占用
+    const today = hotelToday(hotelId)
+    const window = checkInOccupancyWindow(existing.checkin_date, existing.checkout_date, today)
+
+    const shortageNight = findRoomTypeShortageNight(existing.room_type_id, hotelId, window, id)
+    if (shortageNight !== null) {
+      throw errors.roomUnavailable(roomShortageMessage(existing, hotelId, shortageNight))
+    }
+
+    if (!isRoomFree(roomId, hotelId, window.start, window.endExclusive, id)) {
       throw errors.roomUnavailable('该房间在入住区间已有其他占用')
     }
 
@@ -218,9 +276,9 @@ export function checkIn(id: string, roomId: string, staffId: string, hotelId: st
     db.prepare(
       `UPDATE reservations
           SET room_id = ?, status = 'checked_in', checked_in_at = ?, checked_in_by = ?,
-              updated_at = ?
+              checked_in_date = ?, updated_at = ?
         WHERE id = ?`,
-    ).run(roomId, timestamp, staffId, timestamp, id)
+    ).run(roomId, timestamp, staffId, today, timestamp, id)
     return toReservation(loadReservationRow(id, hotelId))
   })
 }

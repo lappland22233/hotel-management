@@ -84,12 +84,15 @@ interface ActiveReservationRow {
   status: 'reserved' | 'checked_in'
   checkin_date: string
   checkout_date: string
+  /** 实际入住日期（门店时区）；`checked_in` 的占用起点以它为准。 */
+  checked_in_date: string | null
 }
 
 function loadActiveReservations(roomTypeId: string, hotelId: string): ActiveReservationRow[] {
   return getDb()
     .prepare(
-      `SELECT id, room_id, status, checkin_date, checkout_date FROM reservations
+      `SELECT id, room_id, status, checkin_date, checkout_date, checked_in_date
+         FROM reservations
         WHERE room_type_id = ? AND hotel_id = ?
           AND status IN ('reserved', 'checked_in')
         ORDER BY checkin_date ASC, id ASC`,
@@ -110,9 +113,10 @@ function loadActiveReservations(roomTypeId: string, hotelId: string): ActiveRese
  * 只要有一晚 `需求 > 供给` 就 409，并指出具体日期与房型。
  * 不逐一匹配具体房间（数量够即可），已绑定本房间的预订由调用方先拦截。
  *
- * 占用窗口与入住校验同口径：共享的 `occupancyWindow` 把逾期未退房（`checked_in` 且
- * 计划离店日已到/已过）的占用延到「门店今天 + 1」，区间右端也用同一口径取最大值，
- * 保证今天这一晚一定被评估到。「今天」取门店时区的 `hotelToday(hotelId)`，
+ * 占用窗口与入住校验同口径：共享的 `occupancyWindow` 把提前入住（`checked_in` 但计划入住日
+ * 还在未来）的占用起点固定在实际入住日 `checked_in_date`，把逾期未退房（`checked_in` 且
+ * 计划离店日已到/已过）的占用延到「门店今天 + 1」，区间两端也用同一口径取极值，
+ * 保证提前入住新占的房晚和今天这一晚都会被评估到。「今天」取门店时区的 `hotelToday(hotelId)`，
  * 不能用部署时区：跨时区门店会漏拦。
  */
 function assertUsableRoomsRemainAfterChange(
@@ -126,16 +130,18 @@ function assertUsableRoomsRemainAfterChange(
   }
 
   const today = hotelToday(hotelId)
-  // 受影响区间取所有活跃预订的 [min(入住日), max(实际占用结束日))
-  let from = reservations[0]!.checkin_date
+  // 受影响区间取所有活跃预订的 [min(实际占用起点), max(实际占用结束日))
+  // 起点用窗口而不是计划入住日：提前入住的在住记录从实际入住日就开始占用，
+  // 只按计划入住日取前缀会漏评估提前入住新占的那几晚。
+  let from = occupancyWindow(reservations[0]!, today).start
   let to = occupancyWindow(reservations[0]!, today).endExclusive
   for (const reservation of reservations) {
-    if (reservation.checkin_date < from) {
-      from = reservation.checkin_date
+    const window = occupancyWindow(reservation, today)
+    if (window.start < from) {
+      from = window.start
     }
-    const end = occupancyWindow(reservation, today).endExclusive
-    if (end > to) {
-      to = end
+    if (window.endExclusive > to) {
+      to = window.endExclusive
     }
   }
 

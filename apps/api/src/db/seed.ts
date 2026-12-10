@@ -427,6 +427,15 @@ export function seedDemoData(): SeedResult {
         insertedReservations += 1
       }
 
+      // 演示数据里已办理入住的记录补上实际入住日期（与迁移 007 的回填口径一致）：
+      // 占用窗口的起点以 `checked_in_date` 为准，缺列值会让提前入住「跨午夜回退」的历史问题重现。
+      db.prepare(
+        `UPDATE reservations
+            SET checked_in_date = substr(checked_in_at, 1, 10)
+          WHERE checked_in_at IS NOT NULL
+            AND checked_in_date IS NULL`,
+      ).run()
+
       // 已退房的房间需要清洁，便于演示「确认清洁」恢复可用
       db.prepare(
         `UPDATE rooms SET cleaning_status = 'needs_cleaning', updated_at = ? WHERE id = 'room-301'`,

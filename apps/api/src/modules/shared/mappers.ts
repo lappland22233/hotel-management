@@ -45,6 +45,8 @@ export interface ReservationRow {
   status: ReservationStatus
   checked_in_at: string | null
   checked_in_by: string | null
+  /** 实际入住日期（门店时区 YYYY-MM-DD）；占用窗口的起点以它为准，见 `occupancyWindow`。 */
+  checked_in_date: string | null
   checked_out_at: string | null
   checked_out_by: string | null
   created_at: string
@@ -104,6 +106,11 @@ export interface ReservationSummary {
 export interface Reservation extends ReservationSummary {
   contactPhone: string
   checkedInAt: string | null
+  /**
+   * 实际入住日期（门店时区 `YYYY-MM-DD`）。提前入住时它早于 `checkinDate`，
+   * 房态看板与库存占用都从这里起算，不随查询日期移动。
+   */
+  checkedInDate: string | null
   checkedInBy: string | null
   checkedOutAt: string | null
   checkedOutBy: string | null
@@ -287,6 +294,7 @@ export function toReservation(row: ReservationRow): Reservation {
     ...toReservationSummary(row),
     contactPhone: row.contact_phone,
     checkedInAt: row.checked_in_at,
+    checkedInDate: row.checked_in_date,
     checkedInBy: row.checked_in_by,
     checkedOutAt: row.checked_out_at,
     checkedOutBy: row.checked_out_by,

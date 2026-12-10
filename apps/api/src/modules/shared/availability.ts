@@ -12,8 +12,8 @@ import { addDays, nightDates, todayInTimeZone } from '../../lib/date.ts'
  * 有效预订指 reserved 与 checked_in；已取消、已退房不占库存。
  *
  * 占用按**实际状态**统计（见 `occupancyWindow`）：`reserved` 用计划日期区间，
- * `checked_in` 在客人真的退房前持续占用 —— 提前入住（计划入住日还在未来）从今天开始占用，
- * 计划离店日已过的在住记录仍占住当晚。
+ * `checked_in` 在客人真的退房前持续占用 —— 提前入住（计划入住日还在未来）从**实际入住日**
+ * （`checked_in_date`，办理入住当天写入）开始占用，计划离店日已过的在住记录仍占住当晚。
  * 只按计划日期统计会让「A 逾期未退 + B 置维修」的房型在当天仍显示可售，
  * 也会让「提前入住 + 当天待售」的房间被当成空房卖出去，下单都放行，
  * 随后客人到店才发现两间都住不进人。
@@ -27,9 +27,10 @@ interface OverlapRow {
   checkout_date: string
 }
 
-/** 占用计算需要的最小列集合：`status` + 计划日期。 */
+/** 占用计算需要的最小列集合：`status` + 计划日期 + 实际入住日期（可空）。 */
 export interface OccupancyRow extends OverlapRow {
   status: string
+  checked_in_date: string | null
 }
 
 /** 一条活跃预订的**实际**占用窗口：`[start, endExclusive)`。 */
@@ -62,9 +63,14 @@ export function hotelToday(hotelId: string): string {
  *
  * - `reserved`：按计划区间 `[checkin, checkout)`（客人还没来，窗口就是计划区间）；
  * - `checked_in`：客人已经住进去了，窗口按**实际**发生的事算：
- *   - 起点取 `min(checkin_date, today)`：提前入住（计划入住日还在未来，客人今天就办完入住）
- *     的房间从今天起就真的住着人，必须从今天开始算占用，否则当天的房态看板、门户可售量
- *     与下单校验都会把这间已住人的房当空房卖出去，真办入住时才 409；
+ *   - 起点取 `min(计划入住日, 实际入住日)`，实际入住日即 `checked_in_date`
+ *     （办理入住时写入的门店今天，缺失时回落到计划入住日）。提前入住
+ *     （计划入住日还在未来，客人今天就办完入住）的房间从实际入住当天起就真的住着人，
+ *     必须从那天开始算占用，否则当天的房态看板、门户可售量与下单校验都会把这间已住人的
+ *     房当空房卖出去，真办入住时才 409。
+ *     **起点不能随查询日期移动**：早先的写法是 `min(计划入住日, 查询时的今天)`，
+ *     客人 10 日入住、计划 12 日到店，11 日回查 10 日时起点被抬到 11 日，
+ *     已经被住过的那一晚又变成可售 —— 所以起点固定在 `checked_in_date` 上。
  *   - 终点：计划离店日还没到就按计划离店日；计划离店日已到/已过
  *     （`checkout_date <= today`，即逾期未退）则延到 `today + 1`，也就是「至少再占住今晚」。
  *
@@ -75,9 +81,30 @@ export function occupancyWindow(row: OccupancyRow, today: string): OccupancyWind
   if (row.status !== 'checked_in') {
     return { start: row.checkin_date, endExclusive: row.checkout_date }
   }
-  const start = row.checkin_date < today ? row.checkin_date : today
+  const actualStart = row.checked_in_date ?? row.checkin_date
+  const start = actualStart < row.checkin_date ? actualStart : row.checkin_date
   const endExclusive = row.checkout_date > today ? row.checkout_date : addDays(today, 1)
   return { start, endExclusive }
+}
+
+/**
+ * **办理入住**这一刻该笔预订将占用的窗口：`[min(计划入住日, 今天), max(计划离店日, 今天+1))`。
+ *
+ * 与 `occupancyWindow` 对 `checked_in` 的口径一致（入住后 `checked_in_date = 今天`，
+ * 起点即 `min(计划入住日, 实际入住日)`），但这里用于**校验**：
+ * 提前入住（计划入住日还在未来）会新增「今天」这一晚的占用，必须按新窗口重算需求，
+ * 不能只看计划日期，否则当天最后一间房会被超卖，当天客人到店才 409。
+ * 计划离店日已过（逾期到店）时同样延到 `今天+1`，与前一位客人的口径保持对称。
+ */
+export function checkInOccupancyWindow(
+  checkinDate: string,
+  checkoutDate: string,
+  today: string,
+): OccupancyWindow {
+  return {
+    start: checkinDate < today ? checkinDate : today,
+    endExclusive: checkoutDate > today ? checkoutDate : addDays(today, 1),
+  }
 }
 
 /**
@@ -158,7 +185,7 @@ function candidateStays(
 ): OccupancyRow[] {
   // 占位顺序：scopeId、hotelId、checkoutDate（对应 checkin_date < ?）、checkinDate（对应 checkout_date > ?）
   const params: Array<string | number> = [scopeId, hotelId, checkoutDate, checkinDate]
-  let sql = `SELECT status, checkin_date, checkout_date
+  let sql = `SELECT status, checkin_date, checkout_date, checked_in_date
                FROM reservations
               WHERE ${scope} = ?
                 AND hotel_id = ?
@@ -175,7 +202,7 @@ function candidateStays(
  * 房型在本门店、区间内每晚是否都还有可售量。
  * 口径为「可实际入住的房量」：维修中的房间不贡献库存；
  * 需求为该晚落在某个预订的**实际占用窗口**内的记录数
- * （提前入住从今天起占住，逾期未退占住今天）。
+ * （提前入住从实际入住日起占住，逾期未退占住今天）。
  */
 export function isRoomTypeAvailable(
   roomTypeId: string,
@@ -216,6 +243,49 @@ export function isRoomTypeAvailable(
 }
 
 /**
+ * 本次入住按 `window` 占用时，房型维度**第一晚**供给不足的日期；全部够则返回 `null`。
+ *
+ * 与 `isRoomTypeAvailable` 的区别是需求侧把**本次入住本身**算进去（`used` 从 1 起）：
+ * 下单前那笔预订还没落库，而办理入住时它已经是一条 `reserved` 记录，若仍按
+ * 「已有占用数 >= 供给」判断就会少算自己这一间。
+ *
+ * 用途是办理入住的库存校验：提前入住会新增「今天」这一晚的占用，逐晚比较
+ * 「本次入住 1 间 + 该房型其他活跃预订（`reserved` / `checked_in`）覆盖该晚的数量」
+ * 与「可入住房间数（`enabled && !maintenance`）」，任一晚需求 > 供给即视为库存不足。
+ * 其他预订的窗口同样用 `occupancyWindow` 换算，提前入住 / 逾期未退不会漏算。
+ */
+export function findRoomTypeShortageNight(
+  roomTypeId: string,
+  hotelId: string,
+  window: OccupancyWindow,
+  excludeReservationId?: string,
+): string | null {
+  const supply = countUsableRooms(roomTypeId, hotelId)
+  const today = hotelToday(hotelId)
+  const windows = candidateStays(
+    'room_type_id',
+    roomTypeId,
+    hotelId,
+    window.start,
+    window.endExclusive,
+    excludeReservationId,
+  ).map((row) => occupancyWindow(row, today))
+
+  for (const night of nightDates(window.start, window.endExclusive)) {
+    let demand = 1
+    for (const other of windows) {
+      if (other.start <= night && night < other.endExclusive) {
+        demand += 1
+      }
+    }
+    if (demand > supply) {
+      return night
+    }
+  }
+  return null
+}
+
+/**
  * 该房间是否存在其他未退房的在住记录（`status='checked_in'`），**不比较日期**。
  *
  * 前一位客人到期未退房时，后续「日期不重叠」的预订仍然不能住进同一间房；
@@ -243,7 +313,11 @@ export function hasOccupyingStay(
 /**
  * 指定房间在区间内是否没有其他预订或入住占用（房间与门店需一致）。
  * 只要还有其他未退房的在住记录就直接判定不可用，不看日期；随后再按**实际占用窗口**
- * 做日期重叠检查（提前入住从今天起占住、逾期未退占住今天，与 `hasOccupyingStay` 同口径）。
+ * 做日期重叠检查（提前入住从实际入住日起占住、逾期未退占住今天，与 `hasOccupyingStay` 同口径）。
+ *
+ * 传入的 `[checkinDate, checkoutDate)` 是**本次入住**的实际占用窗口：办理入住时应传
+ * `checkInOccupancyWindow(...)` 的结果，这样提前入住新增的「今天」也会参与重叠判断，
+ * 而其他预订各自用 `occupancyWindow` 换算，双方口径一致。
  */
 export function isRoomFree(
   roomId: string,

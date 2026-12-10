@@ -24,6 +24,8 @@ function migrationSql(name: string): string {
 const LEGACY_MIGRATIONS = ['001_init.sql', '002_indexes.sql', '003_audit.sql', '004_multi_hotel.sql']
 const NEW_MIGRATION = '005_hotel_scoped_unique.sql'
 const NEXT_MIGRATION = '006_idempotency_hotel.sql'
+/** 005 之后还有 007（预订表加 checked_in_date），老库升级要连带跑掉。 */
+const LAST_MIGRATION = '007_checked_in_date.sql'
 const COUNTED_TABLES = [
   'hotels',
   'room_types',
@@ -185,7 +187,7 @@ describe('迁移 005：跨门店唯一约束', () => {
       import('../src/db/migrate.ts'),
       import('../src/db/index.ts'),
     ])
-    assert.deepEqual(runMigrations(), [NEW_MIGRATION, NEXT_MIGRATION])
+    assert.deepEqual(runMigrations(), [NEW_MIGRATION, NEXT_MIGRATION, LAST_MIGRATION])
 
     const db = getDb()
     assert.deepEqual(countRows(db), before_, '重建不应改变任何表的数据量')
@@ -359,6 +361,11 @@ describe('迁移 005：跨门店唯一约束', () => {
         name: string
       }>
     ).map((row) => row.name)
-    assert.deepEqual(applied, [...LEGACY_MIGRATIONS, NEW_MIGRATION, NEXT_MIGRATION])
+    assert.deepEqual(applied, [
+      ...LEGACY_MIGRATIONS,
+      NEW_MIGRATION,
+      NEXT_MIGRATION,
+      LAST_MIGRATION,
+    ])
   })
 })
