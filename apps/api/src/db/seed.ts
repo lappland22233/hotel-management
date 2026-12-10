@@ -1,5 +1,8 @@
+import type { DatabaseSync } from 'node:sqlite'
+
 import { withTransaction } from './index.ts'
 import { runMigrations } from './migrate.ts'
+import { localDateInTimeZone, resolveHotelTimeZone } from './data-fixes.ts'
 import { addDays, nowIso, todayInHotelTimeZone } from '../lib/date.ts'
 import { isMainModule } from '../lib/is-main.ts'
 import { hashPassword } from '../lib/password.ts'
@@ -231,6 +234,50 @@ function readStaffSeeds(): StaffSeed[] {
   ]
 }
 
+/** 待回填实际入住日的预订行（含所属门店时区）。 */
+interface PendingCheckedInRow {
+  id: string
+  checked_in_at: string
+  hotel_time_zone: string | null
+}
+
+/**
+ * 给已办理入住的演示预订补上 `checked_in_date`（实际入住日期）。
+ *
+ * 取值必须按**该预订所属门店的 `time_zone`** 把 `checked_in_at` 换算成当地日历日：
+ * `substr(checked_in_at, 1, 10)` 切出来的是 **UTC** 日期，跨时区门店会差一天
+ * （当地傍晚办入住，UTC 已是次日），占用窗口的起点随之偏移 ——
+ * 那晚被放回可售、重新卖出去，客人到店办理入住才 409。
+ *
+ * 换算与迁移 008 的回填共用 `data-fixes.ts` 的 `localDateInTimeZone`，
+ * 不另写一份时区逻辑：新库种出来的值与老库修出来的值必须同口径。
+ * 只补空值，已有值不动（配合插入语句的 ON CONFLICT DO NOTHING 保持幂等）。
+ */
+function fillCheckedInDates(db: DatabaseSync): void {
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.checked_in_at, h.time_zone AS hotel_time_zone
+         FROM reservations r
+         LEFT JOIN hotels h ON h.id = r.hotel_id
+        WHERE r.checked_in_at IS NOT NULL
+          AND r.checked_in_date IS NULL`,
+    )
+    .all() as unknown as PendingCheckedInRow[]
+
+  const update = db.prepare('UPDATE reservations SET checked_in_date = ? WHERE id = ?')
+  for (const row of rows) {
+    const localDate = localDateInTimeZone(
+      row.checked_in_at,
+      resolveHotelTimeZone(row.hotel_time_zone),
+    )
+    if (localDate === null) {
+      // 时间戳无法解析：跳过，保持 NULL，不写坏数据
+      continue
+    }
+    update.run(localDate, row.id)
+  }
+}
+
 export interface SeedResult {
   hotels: number
   roomTypes: number
@@ -240,247 +287,255 @@ export interface SeedResult {
   exchangeRates: number
 }
 
+/**
+ * 生产入口：在全局连接的一个写事务里种入演示数据。
+ */
 export function seedDemoData(): SeedResult {
+  return withTransaction(seedInto)
+}
+
+/**
+ * 在指定连接上种入同一套演示数据（不自己开事务，交给调用方）。
+ *
+ * 抽出来的原因：`config` 在模块加载时固化库路径，测试无法在进程内换库，
+ * 注入连接能让测试在隔离的临时库上跑**真实的**种子逻辑，不必开子进程。
+ */
+export function seedInto(db: DatabaseSync): SeedResult {
   const staffSeeds = readStaffSeeds()
 
-  return withTransaction((db) => {
-    const timestamp = nowIso()
-    let insertedHotels = 0
-    let insertedRoomTypes = 0
-    let insertedRooms = 0
-    let insertedStaff = 0
-    let insertedReservations = 0
-    let insertedExchangeRates = 0
+  const timestamp = nowIso()
+  let insertedHotels = 0
+  let insertedRoomTypes = 0
+  let insertedRooms = 0
+  let insertedStaff = 0
+  let insertedReservations = 0
+  let insertedExchangeRates = 0
 
-    const insertHotel = db.prepare(`
-      INSERT INTO hotels (id, name, address, time_zone, currency, enabled, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-      ON CONFLICT (id) DO NOTHING
-    `)
-    for (const hotel of hotelSeeds) {
-      const result = insertHotel.run(
-        hotel.id,
-        hotel.name,
-        hotel.address,
-        hotel.timeZone,
-        hotel.currency,
-        timestamp,
-        timestamp,
-      )
-      insertedHotels += Number(result.changes)
-    }
+  const insertHotel = db.prepare(`
+    INSERT INTO hotels (id, name, address, time_zone, currency, enabled, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT (id) DO NOTHING
+  `)
+  for (const hotel of hotelSeeds) {
+    const result = insertHotel.run(
+      hotel.id,
+      hotel.name,
+      hotel.address,
+      hotel.timeZone,
+      hotel.currency,
+      timestamp,
+      timestamp,
+    )
+    insertedHotels += Number(result.changes)
+  }
 
-    const insertRoomType = db.prepare(`
-      INSERT INTO room_types (
-        id, hotel_id, name, description, bed_type, capacity, amenities, image_urls,
-        nightly_rate_cents, currency, enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'CNY', 1, ?, ?)
-      ON CONFLICT (id) DO NOTHING
-    `)
-    for (const roomType of roomTypes) {
-      const result = insertRoomType.run(
-        roomType.id,
-        roomType.hotelId,
-        roomType.name,
-        roomType.description,
-        roomType.bedType,
-        roomType.capacity,
-        JSON.stringify(roomType.amenities),
-        roomType.nightlyRateCents,
-        timestamp,
-        timestamp,
-      )
-      insertedRoomTypes += Number(result.changes)
-    }
+  const insertRoomType = db.prepare(`
+    INSERT INTO room_types (
+      id, hotel_id, name, description, bed_type, capacity, amenities, image_urls,
+      nightly_rate_cents, currency, enabled, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'CNY', 1, ?, ?)
+    ON CONFLICT (id) DO NOTHING
+  `)
+  for (const roomType of roomTypes) {
+    const result = insertRoomType.run(
+      roomType.id,
+      roomType.hotelId,
+      roomType.name,
+      roomType.description,
+      roomType.bedType,
+      roomType.capacity,
+      JSON.stringify(roomType.amenities),
+      roomType.nightlyRateCents,
+      timestamp,
+      timestamp,
+    )
+    insertedRoomTypes += Number(result.changes)
+  }
 
-    const insertRoom = db.prepare(`
-      INSERT INTO rooms (
-        id, hotel_id, room_number, room_type_id, floor, enabled, maintenance,
-        cleaning_status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, 1, 0, 'clean', ?, ?)
-      ON CONFLICT (hotel_id, room_number) DO NOTHING
-    `)
-    for (const room of roomSeeds) {
-      const result = insertRoom.run(
-        room.id,
-        room.hotelId,
-        room.roomNumber,
-        room.roomTypeId,
-        room.floor,
-        timestamp,
-        timestamp,
-      )
-      insertedRooms += Number(result.changes)
-    }
+  const insertRoom = db.prepare(`
+    INSERT INTO rooms (
+      id, hotel_id, room_number, room_type_id, floor, enabled, maintenance,
+      cleaning_status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 1, 0, 'clean', ?, ?)
+    ON CONFLICT (hotel_id, room_number) DO NOTHING
+  `)
+  for (const room of roomSeeds) {
+    const result = insertRoom.run(
+      room.id,
+      room.hotelId,
+      room.roomNumber,
+      room.roomTypeId,
+      room.floor,
+      timestamp,
+      timestamp,
+    )
+    insertedRooms += Number(result.changes)
+  }
 
-    const insertStaff = db.prepare(`
-      INSERT INTO staff (
-        id, hotel_id, username, display_name, role, password_hash, enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-      ON CONFLICT (hotel_id, username) DO NOTHING
-    `)
-    for (const staff of staffSeeds) {
-      const result = insertStaff.run(
-        staff.id,
-        staff.hotelId,
-        staff.username,
-        staff.displayName,
-        staff.role,
-        hashPassword(staff.password),
-        timestamp,
-        timestamp,
-      )
-      insertedStaff += Number(result.changes)
-    }
+  const insertStaff = db.prepare(`
+    INSERT INTO staff (
+      id, hotel_id, username, display_name, role, password_hash, enabled, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT (hotel_id, username) DO NOTHING
+  `)
+  for (const staff of staffSeeds) {
+    const result = insertStaff.run(
+      staff.id,
+      staff.hotelId,
+      staff.username,
+      staff.displayName,
+      staff.role,
+      hashPassword(staff.password),
+      timestamp,
+      timestamp,
+    )
+    insertedStaff += Number(result.changes)
+  }
 
-    const reservationCount = db.prepare('SELECT COUNT(*) AS count FROM reservations').get() as {
-      count: number
-    }
-    const today = todayInHotelTimeZone()
-    if (reservationCount.count === 0) {
-      const insertReservation = db.prepare(`
-        INSERT INTO reservations (
-          id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
-          contact_name, contact_phone, status, checked_in_at, checked_in_by,
-          checked_out_at, checked_out_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-
-      const demoReservations = [
-        {
-          id: 'reservation-checked-in',
-          hotelId: 'hotel-main',
-          roomTypeId: 'deluxe-king',
-          roomId: 'room-201',
-          checkinDate: addDays(today, -1),
-          checkoutDate: addDays(today, 2),
-          guestCount: 2,
-          contactName: '陈晓',
-          contactPhone: '13800000001',
-          status: 'checked_in',
-          checkedInAt: `${addDays(today, -1)}T06:30:00.000Z`,
-          checkedOutAt: null,
-        },
-        {
-          id: 'reservation-arriving',
-          hotelId: 'hotel-main',
-          roomTypeId: 'deluxe-twin',
-          roomId: null,
-          checkinDate: today,
-          checkoutDate: addDays(today, 1),
-          guestCount: 2,
-          contactName: '林静',
-          contactPhone: '13800000002',
-          status: 'reserved',
-          checkedInAt: null,
-          checkedOutAt: null,
-        },
-        {
-          id: 'reservation-checked-out',
-          hotelId: 'hotel-main',
-          roomTypeId: 'executive-suite',
-          roomId: 'room-301',
-          checkinDate: addDays(today, -3),
-          checkoutDate: addDays(today, -1),
-          guestCount: 2,
-          contactName: '周航',
-          contactPhone: '13800000003',
-          status: 'checked_out',
-          checkedInAt: `${addDays(today, -3)}T08:00:00.000Z`,
-          checkedOutAt: `${addDays(today, -1)}T04:00:00.000Z`,
-        },
-        {
-          id: 'reservation-cancelled',
-          hotelId: 'hotel-main',
-          roomTypeId: 'family-room',
-          roomId: null,
-          checkinDate: addDays(today, 3),
-          checkoutDate: addDays(today, 5),
-          guestCount: 4,
-          contactName: '赵敏',
-          contactPhone: '13800000004',
-          status: 'cancelled',
-          checkedInAt: null,
-          checkedOutAt: null,
-        },
-      ] as const
-
-      for (const reservation of demoReservations) {
-        insertReservation.run(
-          reservation.id,
-          reservation.hotelId,
-          reservation.roomTypeId,
-          reservation.roomId,
-          reservation.checkinDate,
-          reservation.checkoutDate,
-          reservation.guestCount,
-          reservation.contactName,
-          reservation.contactPhone,
-          reservation.status,
-          reservation.checkedInAt,
-          reservation.checkedInAt ? 'staff-frontdesk-demo' : null,
-          reservation.checkedOutAt,
-          reservation.checkedOutAt ? 'staff-frontdesk-demo' : null,
-          timestamp,
-          timestamp,
-        )
-        insertedReservations += 1
-      }
-
-      // 演示数据里已办理入住的记录补上实际入住日期（与迁移 007 的回填口径一致）：
-      // 占用窗口的起点以 `checked_in_date` 为准，缺列值会让提前入住「跨午夜回退」的历史问题重现。
-      db.prepare(
-        `UPDATE reservations
-            SET checked_in_date = substr(checked_in_at, 1, 10)
-          WHERE checked_in_at IS NOT NULL
-            AND checked_in_date IS NULL`,
-      ).run()
-
-      // 已退房的房间需要清洁，便于演示「确认清洁」恢复可用
-      db.prepare(
-        `UPDATE rooms SET cleaning_status = 'needs_cleaning', updated_at = ? WHERE id = 'room-301'`,
-      ).run(timestamp)
-    }
-
-    // 河畔分店的一条待入住预订：用于验证跨店隔离与库存互不影响。
-    const insertRiversideReservation = db.prepare(`
+  const reservationCount = db.prepare('SELECT COUNT(*) AS count FROM reservations').get() as {
+    count: number
+  }
+  const today = todayInHotelTimeZone()
+  if (reservationCount.count === 0) {
+    const insertReservation = db.prepare(`
       INSERT INTO reservations (
         id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
         contact_name, contact_phone, status, checked_in_at, checked_in_by,
         checked_out_at, checked_out_by, created_at, updated_at
-      ) VALUES (?, 'hotel-riverside', 'riverside-queen', NULL, ?, ?, 2, '何雨', '13800000005',
-                'reserved', NULL, NULL, NULL, NULL, ?, ?)
-      ON CONFLICT (id) DO NOTHING
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
-    const riversideReservation = insertRiversideReservation.run(
-      'reservation-riverside-reserved',
-      addDays(today, 1),
-      addDays(today, 2),
-      timestamp,
-      timestamp,
-    )
-    insertedReservations += Number(riversideReservation.changes)
 
-    const insertExchangeRate = db.prepare(`
-      INSERT INTO exchange_rates (currency, rate_micro, updated_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT (currency) DO NOTHING
-    `)
-    for (const rate of exchangeRateSeeds) {
-      const result = insertExchangeRate.run(rate.currency, rate.rateMicro, timestamp)
-      insertedExchangeRates += Number(result.changes)
+    const demoReservations = [
+      {
+        id: 'reservation-checked-in',
+        hotelId: 'hotel-main',
+        roomTypeId: 'deluxe-king',
+        roomId: 'room-201',
+        checkinDate: addDays(today, -1),
+        checkoutDate: addDays(today, 2),
+        guestCount: 2,
+        contactName: '陈晓',
+        contactPhone: '13800000001',
+        status: 'checked_in',
+        checkedInAt: `${addDays(today, -1)}T06:30:00.000Z`,
+        checkedOutAt: null,
+      },
+      {
+        id: 'reservation-arriving',
+        hotelId: 'hotel-main',
+        roomTypeId: 'deluxe-twin',
+        roomId: null,
+        checkinDate: today,
+        checkoutDate: addDays(today, 1),
+        guestCount: 2,
+        contactName: '林静',
+        contactPhone: '13800000002',
+        status: 'reserved',
+        checkedInAt: null,
+        checkedOutAt: null,
+      },
+      {
+        id: 'reservation-checked-out',
+        hotelId: 'hotel-main',
+        roomTypeId: 'executive-suite',
+        roomId: 'room-301',
+        checkinDate: addDays(today, -3),
+        checkoutDate: addDays(today, -1),
+        guestCount: 2,
+        contactName: '周航',
+        contactPhone: '13800000003',
+        status: 'checked_out',
+        checkedInAt: `${addDays(today, -3)}T08:00:00.000Z`,
+        checkedOutAt: `${addDays(today, -1)}T04:00:00.000Z`,
+      },
+      {
+        id: 'reservation-cancelled',
+        hotelId: 'hotel-main',
+        roomTypeId: 'family-room',
+        roomId: null,
+        checkinDate: addDays(today, 3),
+        checkoutDate: addDays(today, 5),
+        guestCount: 4,
+        contactName: '赵敏',
+        contactPhone: '13800000004',
+        status: 'cancelled',
+        checkedInAt: null,
+        checkedOutAt: null,
+      },
+    ] as const
+
+    for (const reservation of demoReservations) {
+      insertReservation.run(
+        reservation.id,
+        reservation.hotelId,
+        reservation.roomTypeId,
+        reservation.roomId,
+        reservation.checkinDate,
+        reservation.checkoutDate,
+        reservation.guestCount,
+        reservation.contactName,
+        reservation.contactPhone,
+        reservation.status,
+        reservation.checkedInAt,
+        reservation.checkedInAt ? 'staff-frontdesk-demo' : null,
+        reservation.checkedOutAt,
+        reservation.checkedOutAt ? 'staff-frontdesk-demo' : null,
+        timestamp,
+        timestamp,
+      )
+      insertedReservations += 1
     }
 
-    return {
-      hotels: insertedHotels,
-      roomTypes: insertedRoomTypes,
-      rooms: insertedRooms,
-      staff: insertedStaff,
-      reservations: insertedReservations,
-      exchangeRates: insertedExchangeRates,
-    }
-  })
+    // 演示数据里已办理入住的记录补上实际入住日期（与迁移 008 的回填口径一致）：
+    // 按门店时区换算，不切 UTC 字符串；占用窗口的起点以 `checked_in_date` 为准，
+    // 缺列值会让提前入住「跨午夜回退」的历史问题重现。
+    fillCheckedInDates(db)
+
+    // 已退房的房间需要清洁，便于演示「确认清洁」恢复可用
+    db.prepare(
+      `UPDATE rooms SET cleaning_status = 'needs_cleaning', updated_at = ? WHERE id = 'room-301'`,
+    ).run(timestamp)
+  }
+
+  // 河畔分店的一条待入住预订：用于验证跨店隔离与库存互不影响。
+  const insertRiversideReservation = db.prepare(`
+    INSERT INTO reservations (
+      id, hotel_id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
+      contact_name, contact_phone, status, checked_in_at, checked_in_by,
+      checked_out_at, checked_out_by, created_at, updated_at
+    ) VALUES (?, 'hotel-riverside', 'riverside-queen', NULL, ?, ?, 2, '何雨', '13800000005',
+              'reserved', NULL, NULL, NULL, NULL, ?, ?)
+    ON CONFLICT (id) DO NOTHING
+  `)
+  const riversideReservation = insertRiversideReservation.run(
+    'reservation-riverside-reserved',
+    addDays(today, 1),
+    addDays(today, 2),
+    timestamp,
+    timestamp,
+  )
+  insertedReservations += Number(riversideReservation.changes)
+
+  const insertExchangeRate = db.prepare(`
+    INSERT INTO exchange_rates (currency, rate_micro, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT (currency) DO NOTHING
+  `)
+  for (const rate of exchangeRateSeeds) {
+    const result = insertExchangeRate.run(rate.currency, rate.rateMicro, timestamp)
+    insertedExchangeRates += Number(result.changes)
+  }
+
+  return {
+    hotels: insertedHotels,
+    roomTypes: insertedRoomTypes,
+    rooms: insertedRooms,
+    staff: insertedStaff,
+    reservations: insertedReservations,
+    exchangeRates: insertedExchangeRates,
+  }
 }
+
 
 if (isMainModule(import.meta.url)) {
   runMigrations()

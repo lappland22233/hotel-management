@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { DatabaseSync } from 'node:sqlite'
 
 import { getDb } from './index.ts'
+import { hasDataFix, runDataFix } from './data-fixes.ts'
 import { isMainModule } from '../lib/is-main.ts'
 
 const migrationsDir = fileURLToPath(new URL('../../migrations', import.meta.url))
@@ -140,6 +141,24 @@ export function needsForeignKeysOff(sql: string): boolean {
   return REBUILD_DIRECTIVE.test(sql)
 }
 
+/**
+ * 迁移文件顶部的指令：`-- migrate:data-fix <name>`。
+ *
+ * 语义：这份迁移除了 SQL 还要跑一段 JS **数据修正**（见 `db/data-fixes.ts`）。
+ * SQLite 没有 IANA 时区换算之类的能力，像「按门店时区把 `checked_in_at` 换算成
+ * 当地日期」只能由 JS 做，所以把修正放在注册表里、由文件按名字声明。
+ *
+ * 取下第一个匹配（一个文件只做一件事，多写没有意义）。
+ * 执行顺序是「执行 SQL（可以为空）→ 跑数据修正 → 记 `_migrations`」，
+ * 三者同在一个事务内，任一步失败整体回滚。
+ */
+const DATA_FIX_DIRECTIVE = /^[ \t]*--[ \t]*migrate:data-fix[ \t]+(\S+)[ \t]*$/im
+
+/** 迁移文件声明的数据修正名称；未声明返回 `undefined`。 */
+export function parseDataFixDirective(sql: string): string | undefined {
+  return DATA_FIX_DIRECTIVE.exec(sql)?.[1]
+}
+
 function recordMigration(db: DatabaseSync, file: string): void {
   db.prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)').run(
     file,
@@ -150,15 +169,22 @@ function recordMigration(db: DatabaseSync, file: string): void {
 /**
  * 需要关闭外键约束的迁移（文件顶部声明 `-- migrate:no-transaction`）。
  *
- * 顺序：事务外关 FK → 开事务 → 执行 SQL → 校验外键一致性 → 记迁移 → 提交；
- * 任一步失败整体回滚，最后无条件把 FK 恢复为 ON。
- * 迁移记录与 DDL 在同一事务内，所以「执行成功但没记账」或「记了账但 DDL 未生效」都不会发生。
+ * 顺序：事务外关 FK → 开事务 → 执行 SQL → 跑数据修正（若声明）→ 校验外键一致性
+ * → 记迁移 → 提交；任一步失败整体回滚，最后无条件把 FK 恢复为 ON。
+ * 迁移记录与 DDL、数据修正在同一事务内，所以「执行成功但没记账」或
+ * 「记了账但 DDL / 数据未生效」都不会发生。返回数据修正更新的行数。
  */
-function applyRebuildMigration(db: DatabaseSync, file: string, sql: string): void {
+function applyRebuildMigration(
+  db: DatabaseSync,
+  file: string,
+  sql: string,
+  dataFix: string | undefined,
+): number {
   db.exec('PRAGMA foreign_keys = OFF')
   try {
     db.exec('BEGIN IMMEDIATE')
     applyMigrationSql(db, sql)
+    const changed = dataFix === undefined ? 0 : runDataFix(db, dataFix, file)
     const violations = db
       .prepare('SELECT * FROM pragma_foreign_key_check')
       .all() as unknown as Array<Record<string, unknown>>
@@ -167,6 +193,7 @@ function applyRebuildMigration(db: DatabaseSync, file: string, sql: string): voi
     }
     recordMigration(db, file)
     db.exec('COMMIT')
+    return changed
   } catch (error) {
     try {
       db.exec('ROLLBACK')
@@ -180,8 +207,50 @@ function applyRebuildMigration(db: DatabaseSync, file: string, sql: string): voi
 }
 
 /**
+ * 默认路径：一个事务包住「SQL → 数据修正 → 迁移记录」。
+ * 数据修正的失败同样让 DDL 与记录一起回滚，不会留下「表改了但数据没修」的半成品。
+ */
+function applyTransactionMigration(
+  db: DatabaseSync,
+  file: string,
+  sql: string,
+  dataFix: string | undefined,
+): number {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    applyMigrationSql(db, sql)
+    const changed = dataFix === undefined ? 0 : runDataFix(db, dataFix, file)
+    recordMigration(db, file)
+    db.exec('COMMIT')
+    return changed
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // 保留原始异常
+    }
+    throw new Error(`执行迁移 ${file} 失败`, { cause: error })
+  }
+}
+
+/**
+ * 数据修正的结果落在日志里：提交成功后才打印，回滚的迁移不会出现「更新了 N 行」。
+ * 更新 0 行（空库、或数据本来就对）不打日志，否则每个新库都会刷一行噪音。
+ */
+function logDataFix(file: string, name: string | undefined, changed: number): void {
+  if (name === undefined || changed === 0) {
+    return
+  }
+  console.log(`迁移 ${file} 数据修正 ${name}：更新 ${changed} 行`)
+}
+
+/**
  * 按文件名顺序执行未应用的迁移。
  * 已应用的迁移记录在 _migrations 中，空库和已有库都可重复运行。
+ *
+ * 每个文件的执行顺序固定为「SQL（可能为空）→ 数据修正（若声明）→ 记 _migrations」，
+ * 数据修正与结构变更同事务：修正失败时该文件整体回滚，下次还会重跑。
+ * 未知的数据修正名在执行任何 SQL 之前就抛错并指出文件名。
  */
 export function runMigrations(): string[] {
   const db = getDb()
@@ -207,24 +276,15 @@ export function runMigrations(): string[] {
       continue
     }
     const sql = readFileSync(join(migrationsDir, file), 'utf8')
-    if (needsForeignKeysOff(sql)) {
-      applyRebuildMigration(db, file, sql)
-      executed.push(file)
-      continue
+    const dataFix = parseDataFixDirective(sql)
+    if (dataFix !== undefined && !hasDataFix(dataFix)) {
+      // 声明了却没实现：属于迁移写错，不能静默跳过（否则该修的数据永远错着）
+      throw new Error(`迁移 ${file} 声明了未知的数据修正：${dataFix}`)
     }
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      applyMigrationSql(db, sql)
-      recordMigration(db, file)
-      db.exec('COMMIT')
-    } catch (error) {
-      try {
-        db.exec('ROLLBACK')
-      } catch {
-        // 保留原始异常
-      }
-      throw new Error(`执行迁移 ${file} 失败`, { cause: error })
-    }
+    const changed = needsForeignKeysOff(sql)
+      ? applyRebuildMigration(db, file, sql, dataFix)
+      : applyTransactionMigration(db, file, sql, dataFix)
+    logDataFix(file, dataFix, changed)
     executed.push(file)
   }
   return executed

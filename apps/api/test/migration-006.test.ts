@@ -30,6 +30,8 @@ const LEGACY_MIGRATIONS = [
 const NEW_MIGRATION = '006_idempotency_hotel.sql'
 /** 006 之后还有 007（预订表加 checked_in_date），老库升级会连带执行。 */
 const NEXT_MIGRATION = '007_checked_in_date.sql'
+/** 007 之后还有 008（按门店时区回填实际入住日的 data-fix），同样会连带执行。 */
+const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
 
 describe('迁移 006：幂等记录增加门店维度', () => {
   let dir = ''
@@ -109,7 +111,7 @@ describe('迁移 006：幂等记录增加门店维度', () => {
       import('../src/db/migrate.ts'),
       import('../src/db/index.ts'),
     ])
-    assert.deepEqual(runMigrations(), [NEW_MIGRATION, NEXT_MIGRATION])
+    assert.deepEqual(runMigrations(), [NEW_MIGRATION, NEXT_MIGRATION, DATA_FIX_MIGRATION])
 
     const db = getDb()
     const rows = db

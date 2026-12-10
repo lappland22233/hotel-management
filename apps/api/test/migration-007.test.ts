@@ -8,11 +8,15 @@ import { fileURLToPath } from 'node:url'
 import { prepareEnv, removeEnvDir } from './support.ts'
 
 /**
- * 007：预订表增加实际入住日期 `checked_in_date`（表重建 + 回填）。
+ * 007：预订表增加实际入住日期 `checked_in_date`（表重建）。
  *
  * 用「只应用过 001~006 且已有在住记录」的老库验证：升级后
  * - 列已存在；
- * - 既有 `checked_in` 记录按 `substr(checked_in_at, 1, 10)` 回填（占用起点从此固定）；
+ * - 既有 `checked_in` 记录的实际入住日被回填（占用起点从此固定）。
+ *   回填**不在 007 里**：007 只在 SQL 里加列与拷贝，回填由紧随其后的 008 用 data-fix
+ *   按**门店时区**换算（详见 checked-in-date-timezone.test.ts）。本文件的老库门店是
+ *   hotel-main / Asia/Shanghai，下面两条 `checked_in_at` 落在当地同一天，所以两种口径
+ *   结果一致，这里的期望值不变；
  * - 未入住的记录保持 NULL，`checked_in_at` 为空的行不会被写成空串；
  * - 重建后行数、外键一致性与 002/004 的索引都还在；
  * - 同一文件重复执行幂等（不会把已回填的值覆盖回 NULL）。
@@ -32,6 +36,8 @@ const LEGACY_MIGRATIONS = [
   '006_idempotency_hotel.sql',
 ]
 const NEW_MIGRATION = '007_checked_in_date.sql'
+/** 007 之后紧跟着 008：按门店时区回填实际入住日的数据修正。 */
+const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
 const STAMP = '2025-12-01T00:00:00.000Z'
 
 describe('迁移 007：记录实际入住日期', () => {
@@ -144,12 +150,13 @@ describe('迁移 007：记录实际入住日期', () => {
     assert.equal(needsForeignKeysOff(migrationSql(NEW_MIGRATION)), true)
   })
 
-  test('老库升级：补列并按 checked_in_at 回填，未入住的记录保持 NULL', async () => {
+  test('老库升级：补列并由 008 回填实际入住日，未入住的记录保持 NULL', async () => {
     const [{ runMigrations }, { getDb }] = await Promise.all([
       import('../src/db/migrate.ts'),
       import('../src/db/index.ts'),
     ])
-    assert.deepEqual(runMigrations(), [NEW_MIGRATION])
+    // 007 只建列，回填由 008 的 data-fix 完成，所以两个文件都会执行
+    assert.deepEqual(runMigrations(), [NEW_MIGRATION, DATA_FIX_MIGRATION])
 
     const db = getDb()
     const columns = (
@@ -172,7 +179,7 @@ describe('迁移 007：记录实际入住日期', () => {
     assert.equal(
       byId.get('legacy-checked-in')?.checked_in_date,
       '2025-11-18',
-      '实际入住日取 checked_in_at 的日期部分',
+      '实际入住日取 checked_in_at 在门店时区（Asia/Shanghai）的当地日期',
     )
     assert.equal(byId.get('legacy-checked-out')?.checked_in_date, '2025-11-10')
     assert.equal(byId.get('legacy-reserved')?.checked_in_date, null, '没入住就没有实际入住日')

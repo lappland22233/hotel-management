@@ -19,13 +19,16 @@
 --   第一步用 `ALTER TABLE ... ADD COLUMN` 补列（SQLite 没有 ADD COLUMN IF NOT EXISTS，
 --   由执行器按 pragma_table_info 判断列是否已存在并跳过该语句）；拷贝按显式列名进行，
 --   重复执行时读到的是上次重建后（已回填）的真实值，不会把 `checked_in_date` 覆盖成 NULL。
---   回填只处理 `checked_in_date IS NULL` 的在住记录，重跑同样幂等。
 --
 -- 回填口径：
---   升级前只有 `checked_in_at`（ISO 时间戳，UTC）。用它的日期部分
---   `substr(checked_in_at, 1, 10)` 作为实际入住日期：这正是旧口径下办理入住当天的门店日期
---   （历史数据都在 Asia/Shanghai 部署时区写入）。`checked_in_at` 为空的脏数据保持 NULL，
---   占用窗口随后回落到计划入住日，与升级前行为一致。
+--   升级前只有 `checked_in_at`（ISO 时间戳，UTC）。本文件**不**做回填：
+--   回填交给 008 的 data-fix，按**门店时区**把 `checked_in_at` 换算成当地日期。
+--   早先这里用 `substr(checked_in_at, 1, 10)`（UTC 日期）回填，跨时区门店会错一天：
+--   纽约门店当地 12 月 10 日 22:30 办入住写下 `checked_in_at = 2026-12-11T03:30Z`，
+--   被回填成 12-11，占用起点从 12-11 起算，12-10 那一晚被放回可售、重新卖出去。
+--   SQLite 无法做 IANA 时区换算，所以回填只能由执行器在迁移过程中调用 JS 完成。
+--   `checked_in_date` 为空的记录在 008 跑完前保持 NULL，占用窗口暂时回落到计划入住日，
+--   与升级前行为一致；008 会在同一次迁移里紧接着纠正。
 
 ALTER TABLE reservations ADD COLUMN checked_in_date TEXT;
 
@@ -64,14 +67,9 @@ SELECT id, room_type_id, room_id, checkin_date, checkout_date, guest_count,
 DROP TABLE reservations;
 ALTER TABLE reservations_rebuild RENAME TO reservations;
 
--- 回填既有记录的实际入住日期（只补空值，重复执行无副作用）：
--- 在住记录是占用计算的输入，必须补上；已退房的历史记录也一并补，
--- 保证「办理入住时写、之后一直保留」的语义对老数据同样成立。
-UPDATE reservations
-   SET checked_in_date = substr(checked_in_at, 1, 10)
- WHERE checked_in_date IS NULL
-   AND checked_in_at IS NOT NULL
-   AND length(trim(checked_in_at)) >= 10;
+-- 注意：这里**没有** SQL 回填。实际入住日要按门店时区换算，SQLite 做不到，
+-- 由 008 的 `-- migrate:data-fix checked-in-date-timezone` 在 JS 里回填并纠正。
+-- 已经应用过本文件的库不会再跑 007，升级时正是靠 008 重算到正确值。
 
 -- 重建会连带删除表上的索引，这里按 002 / 004 的定义补回
 CREATE INDEX IF NOT EXISTS idx_reservations_type_dates
