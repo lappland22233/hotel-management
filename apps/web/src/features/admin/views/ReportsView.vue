@@ -10,7 +10,8 @@
  *
  * 金额口径：后端返回的 `converted` 已经按**当前**汇率折算好（与 CSV 导出同源）。
  * 只要 `converted.currency` 等于目标展示币种，KPI 与图表就一律采用它，
- * 图表按 `converted.totalCents / totalCents` 等比缩放以保持合计一致——
+ * 图表按 `converted.totalCents / totalCents` 等比折算，并用最大余数法（`distributeCents`）
+ * 分配四舍五入的尾差，使每个分组的折算金额之和严格等于 KPI——
  * 绝不拿前端缓存的汇率再算一遍：缓存可能是刷新前的旧汇率，
  * 会导致页面与 CSV / 接口对不上（接口 30,000 USD、页面 60,000 USD）。
  *
@@ -25,7 +26,7 @@ import { downloadCsv } from '@/shared/csv'
 import { convertCents, selectableCurrencies, useExchangeRates } from '@/shared/exchange-rates'
 import { describeSubmitFailure } from '@/shared/form-errors'
 import { hotelToday } from '@/shared/hotel-date'
-import { formatCurrency } from '@/shared/money'
+import { distributeCents, formatCurrency } from '@/shared/money'
 import MoneyText from '@/shared/MoneyText.vue'
 import { hasPermission } from '@/features/auth/permissions'
 import { currentUser } from '@/features/auth/session'
@@ -133,31 +134,35 @@ const totalIsEstimate = computed(
 )
 
 /**
- * 图表金额：把分组金额按 KPI 的比例缩放，保证「图表合计 = KPI」。
- * 后端已保证 `totalCents` 与两个分组之和一致，因此缩放只用于对齐四舍五入差异；
+ * 图表金额：把分组金额按 KPI 的比例折算到目标币种，并用最大余数法分配尾差，
+ * 保证**每一组**的折算金额之和严格等于 KPI（`converted.totalCents`）。
+ * 每组独立 `Math.round` 会把零头累积成 1 分（150.02 → 150.03），故统一交给 `distributeCents`。
  * `totalCents === 0` 时不做除法，直接归零（避免 NaN / Infinity）。
  */
-function chartAmount(amountCents: number): number {
+function convertChartAmounts(amountCentsList: number[]): number[] {
   const result = serverConverted.value
   if (!result) {
-    return amountCents
+    // 没有服务端折算结果：按报表币种原样展示，不猜汇率
+    return amountCentsList
   }
   const nativeTotal = report.value?.totalCents ?? 0
   if (nativeTotal <= 0) {
-    return 0
+    return amountCentsList.map(() => 0)
   }
-  return Math.round((amountCents * result.totalCents) / nativeTotal)
+  return distributeCents(amountCentsList, result.totalCents)
 }
 
-const barData = computed(() =>
-  byDate.value.map((item) => ({ label: item.date, value: chartAmount(item.amountCents) })),
-)
-const hbarData = computed(() =>
-  byRoomType.value.map((item) => ({
+const barData = computed(() => {
+  const values = convertChartAmounts(byDate.value.map((item) => item.amountCents))
+  return byDate.value.map((item, index) => ({ label: item.date, value: values[index] ?? 0 }))
+})
+const hbarData = computed(() => {
+  const values = convertChartAmounts(byRoomType.value.map((item) => item.amountCents))
+  return byRoomType.value.map((item, index) => ({
     label: item.roomTypeName,
-    value: chartAmount(item.amountCents),
-  })),
-)
+    value: values[index] ?? 0,
+  }))
+})
 
 /**
  * 金额格式化（刻度、柱子提示与无障碍文案共用）。

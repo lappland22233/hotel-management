@@ -444,16 +444,18 @@ function centsFromText(text: string): number {
   return Math.round(Number(text.replace(/[^\d.]/g, '')) * 100)
 }
 
-/** 某个图表里所有柱子金额之和（分）；柱子文案形如「2027-01-01：US$1,390,000.00」 */
+/** 某个图表里每根柱子的金额（分），按渲染顺序；柱子文案形如「2027-01-01：US$1,390,000.00」 */
+function barValues(wrapper: VueWrapper, selector: string): number[] {
+  return wrapper.findAll(selector).map((node) => {
+    const text = node.text()
+    const amount = text.includes('：') ? text.slice(text.indexOf('：') + 1) : text
+    return centsFromText(amount)
+  })
+}
+
+/** 某个图表里所有柱子金额之和（分） */
 function barSum(wrapper: VueWrapper, selector: string): number {
-  return wrapper
-    .findAll(selector)
-    .map((node) => {
-      const text = node.text()
-      const amount = text.includes('：') ? text.slice(text.indexOf('：') + 1) : text
-      return centsFromText(amount)
-    })
-    .reduce((sum, value) => sum + value, 0)
+  return barValues(wrapper, selector).reduce((sum, value) => sum + value, 0)
 }
 
 /** 刷新前的旧汇率：1 CNY = 0.278 USD，用它重算 215,827.34 元会得到 60,000.00 USD */
@@ -510,15 +512,14 @@ describe('ReportsView 后端折算金额', () => {
     expect(charts[1]?.attributes('aria-label')).not.toContain(formatCurrency(6000000, 'USD'))
   })
 
-  it('图表金额按比例缩放，合计与 KPI 一致', async () => {
+  it('图表金额按比例折算，合计严格等于 KPI（不留取整尾差）', async () => {
     const wrapper = await mountView()
     await selectCurrency(wrapper, 'USD')
 
-    // 每组金额 = 原值 × converted.totalCents / totalCents，允许每根柱子 1 分的取整误差
-    const byDateSum = barSum(wrapper, '.bar-chart__bar title')
-    const byRoomTypeSum = barSum(wrapper, '.hbar-chart__value')
-    expect(Math.abs(byDateSum - 3000000)).toBeLessThanOrEqual(2)
-    expect(Math.abs(byRoomTypeSum - 3000000)).toBeLessThanOrEqual(2)
+    // 每组金额 = 原值 × converted.totalCents / totalCents，尾差由最大余数法补齐，
+    // 因此两个分组的合计都与 KPI 分毫不差（旧实现每组独立四舍五入，允许 ±1 分误差）
+    expect(barSum(wrapper, '.bar-chart__bar title')).toBe(3000000)
+    expect(barSum(wrapper, '.hbar-chart__value')).toBe(3000000)
   })
 
   it('没有 converted 时按报表币种原样展示（回归）', async () => {
@@ -555,5 +556,83 @@ describe('ReportsView 后端折算金额', () => {
     expect(wrapper.text()).toContain(formatCurrency(0, 'USD'))
     expect(barSum(wrapper, '.bar-chart__bar title')).toBe(0)
     expect(barSum(wrapper, '.hbar-chart__value')).toBe(0)
+  })
+})
+
+/**
+ * 复现线上那 1 分尾差：本币合计 100.00 元，接口与 KPI 都是 150.02 USD，
+ * 但按日 / 按房型分组各自四舍五入后加总变成 150.03。
+ */
+const tailDiffReport = {
+  ...report,
+  totalCents: 10000,
+  byDate: [
+    { date: '2027-01-01', nights: 10, amountCents: 3333 },
+    { date: '2027-01-02', nights: 5, amountCents: 3333 },
+    { date: '2027-01-03', nights: 5, amountCents: 3334 },
+  ],
+  byRoomType: [
+    { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 3334 },
+    { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 3334 },
+    { roomTypeId: 'rt3', roomTypeName: '商务套房', nights: 40, amountCents: 3332 },
+  ],
+  converted: { currency: 'USD', ratePerCny: 0.15, totalCents: 15002 },
+}
+
+describe('ReportsView 图表尾差分配', () => {
+  beforeEach(() => {
+    setExchangeRates({
+      baseCurrency: 'CNY',
+      rates: [{ currency: 'USD', ratePerCny: 0.15, updatedAt: '2026-12-01T00:00:00.000Z' }],
+    })
+    revenueResponses = [() => jsonResponse(tailDiffReport), () => jsonResponse(tailDiffReport)]
+  })
+
+  it('按日与按房型的折算金额合计都严格等于 converted.totalCents', async () => {
+    const wrapper = await mountView()
+    await selectCurrency(wrapper, 'USD')
+
+    // KPI 仍是接口给的 150.02 USD
+    expect(wrapper.text()).toContain(formatCurrency(15002, 'USD'))
+
+    // 两个分组的合计分毫不差，尾差被分配到某一组而不是丢掉
+    expect(barSum(wrapper, '.bar-chart__bar title')).toBe(15002)
+    expect(barSum(wrapper, '.hbar-chart__value')).toBe(15002)
+
+    // 组内保留比例关系：每组与理想值相比误差不超过 1 分
+    // 3333/3333/3334 → 5000.167 / 5000.167 / 5001.667，尾差 1 分给小数部分最大的一组
+    expect(barValues(wrapper, '.bar-chart__bar title')).toEqual([5000, 5000, 5002])
+    // 3334/3334/3332 → 5001.667 / 5001.667 / 4998.666，尾差 2 分给小数部分最大的两组
+    // （旧实现把最后一组四舍五入成 4999，合计就多出 1 分）
+    expect(barValues(wrapper, '.hbar-chart__value')).toEqual([5002, 5002, 4998])
+
+    // 旧实现会出现 150.03
+    expect(wrapper.text()).not.toContain('150.03')
+    expect(wrapper.text()).not.toContain(formatCurrency(15003, 'USD'))
+  })
+
+  it('折算可整除时每组都是精确值，尾差为 0', async () => {
+    const exactReport = {
+      ...report,
+      totalCents: 10000,
+      byDate: [
+        { date: '2027-01-01', nights: 10, amountCents: 5000 },
+        { date: '2027-01-02', nights: 5, amountCents: 5000 },
+      ],
+      byRoomType: [
+        { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 6000 },
+        { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 4000 },
+      ],
+      converted: { currency: 'USD', ratePerCny: 0.15, totalCents: 15000 },
+    }
+    revenueResponses = [() => jsonResponse(exactReport), () => jsonResponse(exactReport)]
+
+    const wrapper = await mountView()
+    await selectCurrency(wrapper, 'USD')
+
+    expect(barValues(wrapper, '.bar-chart__bar title')).toEqual([7500, 7500])
+    expect(barValues(wrapper, '.hbar-chart__value')).toEqual([9000, 6000])
+    expect(barSum(wrapper, '.bar-chart__bar title')).toBe(15000)
+    expect(barSum(wrapper, '.hbar-chart__value')).toBe(15000)
   })
 })
