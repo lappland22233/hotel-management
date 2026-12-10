@@ -7,8 +7,8 @@ import { errors } from '../../http/errors.ts'
 import { resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
-import { addDays, nightDates, nowIso, todayInHotelTimeZone } from '../../lib/date.ts'
-import { countUsableRoomsAfterChange } from '../shared/availability.ts'
+import { nightDates, nowIso } from '../../lib/date.ts'
+import { countUsableRoomsAfterChange, hotelToday, occupancyWindow } from '../shared/availability.ts'
 import type { UsableSupplyAdjustment } from '../shared/availability.ts'
 import { toRoom } from '../shared/mappers.ts'
 import type { RoomRow } from '../shared/mappers.ts'
@@ -98,23 +98,6 @@ function loadActiveReservations(roomTypeId: string, hotelId: string): ActiveRese
 }
 
 /**
- * 这笔预订实际占用到的右端日（不含）。
- *
- * `reserved` 按计划离店日；`checked_in` 表示客人还没退房 —— 计划离店日已过（逾期未退）
- * 时房间仍被占着，入住校验（`checkIn` → `isRoomFree` → `hasOccupyingStay`）也是按
- * 「还有未退房的记录」直接拒绝同一间房的下一位客人。因此逾期在住要按**酒店今天**
- * 延长到 `max(离店日, 今天 + 1)`：否则「A 逾期在住 + 今天有待入住预订」时把 B 置维修
- * 会被放行，等给待入住预订办入住才发现无房。
- */
-function occupancyEnd(reservation: ActiveReservationRow, today: string): string {
-  if (reservation.status !== 'checked_in' || reservation.checkout_date > today) {
-    return reservation.checkout_date
-  }
-  const extended = addDays(today, 1)
-  return extended > reservation.checkout_date ? extended : reservation.checkout_date
-}
-
-/**
  * 变更后该房型的可用房量是否还够安置区间内的活跃预订（逐晚校验）。
  *
  * 只比较总数会漏掉两类问题，因此这里按房晚展开：
@@ -127,9 +110,10 @@ function occupancyEnd(reservation: ActiveReservationRow, today: string): string 
  * 只要有一晚 `需求 > 供给` 就 409，并指出具体日期与房型。
  * 不逐一匹配具体房间（数量够即可），已绑定本房间的预订由调用方先拦截。
  *
- * 占用窗口与入住校验同口径：逾期未退房（`checked_in` 且离店日已过）按酒店今天延长
- * 到「今天 + 1」，见 `occupancyEnd`。区间右端也用同一口径取最大值，保证今天这一晚
- * 一定被评估到。
+ * 占用窗口与入住校验同口径：共享的 `occupancyWindow` 把逾期未退房（`checked_in` 且
+ * 计划离店日已到/已过）的占用延到「门店今天 + 1」，区间右端也用同一口径取最大值，
+ * 保证今天这一晚一定被评估到。「今天」取门店时区的 `hotelToday(hotelId)`，
+ * 不能用部署时区：跨时区门店会漏拦。
  */
 function assertUsableRoomsRemainAfterChange(
   roomTypeId: string,
@@ -141,15 +125,15 @@ function assertUsableRoomsRemainAfterChange(
     return
   }
 
-  const today = todayInHotelTimeZone()
+  const today = hotelToday(hotelId)
   // 受影响区间取所有活跃预订的 [min(入住日), max(实际占用结束日))
   let from = reservations[0]!.checkin_date
-  let to = occupancyEnd(reservations[0]!, today)
+  let to = occupancyWindow(reservations[0]!, today).endExclusive
   for (const reservation of reservations) {
     if (reservation.checkin_date < from) {
       from = reservation.checkin_date
     }
-    const end = occupancyEnd(reservation, today)
+    const end = occupancyWindow(reservation, today).endExclusive
     if (end > to) {
       to = end
     }
@@ -160,7 +144,8 @@ function assertUsableRoomsRemainAfterChange(
   for (const night of nightDates(from, to)) {
     let demand = 0
     for (const reservation of reservations) {
-      if (reservation.checkin_date <= night && night < occupancyEnd(reservation, today)) {
+      const window = occupancyWindow(reservation, today)
+      if (window.start <= night && night < window.endExclusive) {
         demand += 1
       }
     }

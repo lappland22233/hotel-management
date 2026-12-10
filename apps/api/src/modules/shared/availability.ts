@@ -1,5 +1,7 @@
+import { config } from '../../config.ts'
 import { getDb } from '../../db/index.ts'
-import { nightDates } from '../../lib/date.ts'
+import { findHotelRow } from '../../db/hotels.ts'
+import { addDays, nightDates, todayInTimeZone } from '../../lib/date.ts'
 
 /**
  * 库存与占用计算。
@@ -8,12 +10,68 @@ import { nightDates } from '../../lib/date.ts'
  * 「可实际入住」= 启用且非维修：维修中的房间无法办理入住，不能计入可售库存，
  * 否则门户会显示可售、下单成功，到店才 409。
  * 有效预订指 reserved 与 checked_in；已取消、已退房不占库存。
+ *
+ * 占用按**实际状态**统计（见 `occupancyWindow`）：`reserved` 用计划日期区间，
+ * `checked_in` 在客人真的退房前持续占用 —— 计划离店日已过的在住记录仍占住当晚。
+ * 只按计划离店日统计会让「A 逾期未退 + B 置维修」的房型在当天仍显示可售，
+ * 下单也放行，随后两间都住不进人。
+ * 「今天」按**门店时区**（`hotelToday`）而非部署时区，跨时区门店才不会差一天。
+ *
  * 所有统计都带 hotel_id 条件，否则多门店会串用库存（同名房型在不同门店互不影响）。
  * 所有调用方都在事务内进行「校验 + 写入」，避免并发超卖。
  */
 interface OverlapRow {
   checkin_date: string
   checkout_date: string
+}
+
+/** 占用计算需要的最小列集合：`status` + 计划日期。 */
+export interface OccupancyRow extends OverlapRow {
+  status: string
+}
+
+/** 一条活跃预订的**实际**占用窗口：`[start, endExclusive)`。 */
+export interface OccupancyWindow {
+  start: string
+  endExclusive: string
+}
+
+/**
+ * 门店时区的今天（YYYY-MM-DD）。
+ *
+ * 读 `hotels.time_zone`：门店可能和部署时区不在同一时区，
+ * 用部署时区判断「今天」会把逾期未退当成已退房，也会让维修校验漏拦。
+ * 门店行缺失或时区非法（脏数据）时回落到 `config.hotelTimeZone`，不抛错。
+ */
+export function hotelToday(hotelId: string): string {
+  const timeZone = findHotelRow(hotelId)?.time_zone?.trim()
+  if (timeZone === undefined || timeZone === '') {
+    return todayInTimeZone(config.hotelTimeZone)
+  }
+  try {
+    return todayInTimeZone(timeZone)
+  } catch {
+    return todayInTimeZone(config.hotelTimeZone)
+  }
+}
+
+/**
+ * 一条预订的**实际占用窗口**（右端不含）。
+ *
+ * - `reserved`：按计划区间 `[checkin, checkout)`；
+ * - `checked_in`：客人还没退房。计划离店日还没到就按计划区间；
+ *   计划离店日已到/已过（`checkout_date <= today`，即逾期未退）则延到 `today + 1`，
+ *   也就是「至少再占住今晚」——入住校验（`isRoomFree` / `hasOccupyingStay`）本来就按
+ *   「还有未退房的记录」拒绝同一间房的下一位客人，库存与维修校验必须同口径。
+ */
+export function occupancyWindow(row: OccupancyRow, today: string): OccupancyWindow {
+  if (row.status !== 'checked_in') {
+    return { start: row.checkin_date, endExclusive: row.checkout_date }
+  }
+  if (row.checkout_date > today) {
+    return { start: row.checkin_date, endExclusive: row.checkout_date }
+  }
+  return { start: row.checkin_date, endExclusive: addDays(today, 1) }
 }
 
 /**
@@ -72,31 +130,39 @@ export function countUsableRoomsAfterChange(
   return base + gains
 }
 
+/**
+ * 区间内可能与本房型库存相关的活跃预订。
+ *
+ * `checked_in` 不能按计划区间过滤：逾期未退的记录计划离店日早已过去，
+ * 但它实际仍占着房间（见 `occupancyWindow`），所以只要还没退房就取回来，
+ * 由调用方按实际窗口逐晚判断。
+ */
 function overlappingTypeReservations(
   roomTypeId: string,
   hotelId: string,
   checkinDate: string,
   checkoutDate: string,
   excludeReservationId?: string,
-): OverlapRow[] {
+): OccupancyRow[] {
   const params: Array<string | number> = [roomTypeId, hotelId, checkoutDate, checkinDate]
-  let sql = `SELECT checkin_date, checkout_date
+  let sql = `SELECT status, checkin_date, checkout_date
                FROM reservations
               WHERE room_type_id = ?
                 AND hotel_id = ?
                 AND status IN ('reserved', 'checked_in')
                 AND checkin_date < ?
-                AND checkout_date > ?`
+                AND (checkout_date > ? OR status = 'checked_in')`
   if (excludeReservationId) {
     sql += ' AND id <> ?'
     params.push(excludeReservationId)
   }
-  return getDb().prepare(sql).all(...params) as unknown as OverlapRow[]
+  return getDb().prepare(sql).all(...params) as unknown as OccupancyRow[]
 }
 
 /**
  * 房型在本门店、区间内每晚是否都还有可售量。
- * 口径为「可实际入住的房量」：维修中的房间不贡献库存。
+ * 口径为「可实际入住的房量」：维修中的房间不贡献库存；
+ * 需求为该晚落在某个预订的**实际占用窗口**内的记录数（逾期未退的记录占住今天）。
  */
 export function isRoomTypeAvailable(
   roomTypeId: string,
@@ -113,17 +179,18 @@ export function isRoomTypeAvailable(
   if (nights.length === 0) {
     return false
   }
-  const reservations = overlappingTypeReservations(
+  const today = hotelToday(hotelId)
+  const windows = overlappingTypeReservations(
     roomTypeId,
     hotelId,
     checkinDate,
     checkoutDate,
     excludeReservationId,
-  )
+  ).map((row) => occupancyWindow(row, today))
   for (const night of nights) {
     let used = 0
-    for (const reservation of reservations) {
-      if (reservation.checkin_date <= night && night < reservation.checkout_date) {
+    for (const window of windows) {
+      if (window.start <= night && night < window.endExclusive) {
         used += 1
       }
     }
@@ -161,7 +228,8 @@ export function hasOccupyingStay(
 
 /**
  * 指定房间在区间内是否没有其他预订或入住占用（房间与门店需一致）。
- * 只要还有其他未退房的在住记录就直接判定不可用，不看日期；随后再做常规的日期重叠检查。
+ * 只要还有其他未退房的在住记录就直接判定不可用，不看日期；随后再做常规的日期重叠检查，
+ * 日期重叠部分同样按**实际占用窗口**判断（逾期未退占住今天，与 `hasOccupyingStay` 同口径）。
  */
 export function isRoomFree(
   roomId: string,
@@ -175,17 +243,27 @@ export function isRoomFree(
   }
 
   const params: Array<string | number> = [roomId, hotelId, checkoutDate, checkinDate]
-  let sql = `SELECT COUNT(*) AS count
+  let sql = `SELECT status, checkin_date, checkout_date
                FROM reservations
               WHERE room_id = ?
                 AND hotel_id = ?
                 AND status IN ('reserved', 'checked_in')
                 AND checkin_date < ?
-                AND checkout_date > ?`
+                AND (checkout_date > ? OR status = 'checked_in')`
   if (excludeReservationId) {
     sql += ' AND id <> ?'
     params.push(excludeReservationId)
   }
-  const row = getDb().prepare(sql).get(...params) as { count: number }
-  return row.count === 0
+  const rows = getDb().prepare(sql).all(...params) as unknown as OccupancyRow[]
+  if (rows.length === 0) {
+    return true
+  }
+  const today = hotelToday(hotelId)
+  for (const row of rows) {
+    const window = occupancyWindow(row, today)
+    if (window.start < checkoutDate && window.endExclusive > checkinDate) {
+      return false
+    }
+  }
+  return true
 }

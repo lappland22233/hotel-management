@@ -81,6 +81,7 @@ interface PublicRoomType {
 
 - 只返回已启用、满足人数条件的房型。未启用或不匹配的房型详情返回 404，列表从结果中剔除。不含符合条件房型时列表为 200、`items: []`、`total: 0`。
 - 提供日期时，`available` 是必填布尔值，表示该房型能否覆盖所选全部房晚。售罄房型保留在匹配结果中并返回 `false`。查询未提供日期时省略 `available`。可售量只按「已启用且未维修」的房间统计：维修中的房间无法入住，不计入库存，因此房型下所有房间都在维修时 `available` 为 `false`、下单返回 409 `INVENTORY_CONFLICT`。
+- 占用按**实际状态**计算：`reserved` 用计划日期区间；`checked_in` 只要尚未退房就持续占用，计划离店日已过的在住记录同样占住当晚（等同于实际占用到退房为止）。因此「一间逾期未退 + 一间维修」的房型在当天没有可售量，查询与下单都必须拒绝。判断「今天」用该门店的 `Hotel.timeZone`，不是部署时区。
 - `amenities`、`imageUrls` 始终是字符串数组，允许空数组。首张图片可作为封面。公开响应只包含上述字段，房号、剩余房量、住客及员工资料属于内部数据。
 - `nightlyRateCents` 和 `currency` 均位于房型对象顶层。「每晚」由字段语义确定。前端可按所选房晚估算总价，所选入住区间只是估算区间。首版没有价格有效期、分日价格或锁价接口。
 - 酒店简介和联系方式由门户静态配置。首版公开 API 范围为上述两个房型查询。
@@ -195,7 +196,8 @@ type RoomStatusItem = Pick<Room, 'roomNumber' | 'roomTypeId' | 'floor'> & {
 
 - `capacity` 是正整数。房型创建时，省略的描述为 `""`，设施和图片分别为空数组。房号唯一。新房间默认 `maintenance: false`、`cleaningStatus: "clean"`，清洁状态由业务操作更新。
 - 看板仅返回启用房间。房间状态按「维修中、入住中、已预订、待清洁、可用」优先展示。入住中只要求「已入住且入住日不晚于查询日」，不看离店日：客人到期未退房时该房间在查询日仍显示入住中；已预订按所查日期与房晚区间计算。房型级预订会占库存，只有已绑定房间的记录能影响对应房间的预订标记。看板结合当前清洁与维修状态。
-- 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`；停用或置维修（`enabled: false`、`maintenance: true`）后该房型剩余可用房量（已启用且未维修）小于未分房的 `reserved` 预订数时，同样返回 409 `INVALID_STATE`，避免已售库存无法入住。
+- 确认清洁返回更新后的房间，已清洁的房间可安全重复确认。待清洁或维修中的房间不能办理入住。
+- 停用使用 `enabled: false`，保留历史记录。有受影响的未完成预订或入住时返回 409 `INVALID_STATE`；停用或置维修（`enabled: false`、`maintenance: true`）后，按**实际占用**逐晚校验该房型剩余可用房量（已启用且未维修，且考虑换房型时旧/新房型两侧），任一晚需求大于供给即 409，并指出日期。「今天」按门店时区计算，逾期未退的在住记录占用到实际退房为止。
 
 ### 预订与入住
 
@@ -279,11 +281,11 @@ interface AuditLog {
 - 停用门店前必须结清在途订单：该门店存在 `reserved` 或 `checked_in` 的预订时，`PATCH /admin/hotels/:id { enabled: false }` 返回 409 `INVALID_STATE`。已停用门店的历史订单仍可通过 `POST /admin/reservations/:id/cancel` 与 `POST /admin/reservations/:id/check-out` 结清（这两个动作不要求门店处于启用状态），但不能再办理入住。
 - `hotel:manage` 的门店详情与编辑仍可用于重新启用停用门店。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
-- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`，解析规则以「密码匹配的账号」为准：
-  - 按用户名收集候选账号（**含停用门店**）；提供了 `hotelId` 时先在该门店匹配，未命中再在其余门店的同名账号中匹配。
-  - 恰好一个账号密码匹配 → 登录成功，返回其真实 `hotelId`（因此运维所属门店停用、且唯一启用门店存在同名员工时，仍能用正确凭据登录）。
-  - 多个账号密码相同 → 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）。
-  - 没有任何账号匹配 → 401 `INVALID_CREDENTIALS`，不泄露账号分布。
+- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`，解析规则以「密码匹配的账号集合」为准：
+  - 按用户名收集**全部门店（含停用门店）**的候选账号，逐个校验密码，得到「密码匹配且启用」的集合 `M`。
+  - `|M| = 0` → 401 `INVALID_CREDENTIALS`，不泄露账号分布。
+  - `|M| = 1` → 直接登录该账号，返回其真实 `hotelId`（`hotelId` 只作提示，不覆盖唯一结果）。
+  - `|M| > 1` → `hotelId` 命中其中恰好一个时登录该账号；否则 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）。
   - `hotelId` 指向不存在的门店 → 400 `VALIDATION_ERROR`。登录本身不检查门店启用状态，是否可写由各管理接口判定。
 
 ```ts
@@ -301,7 +303,7 @@ interface Hotel {
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /admin/hotels` | `hotel:view`（全部员工） | 返回 `{ items: Hotel[] }`；普通员工只含所属酒店；`ops_admin` 含全部，用于切换 |
-| `GET /public/hotels` | 公开 | 返回 `{ items: Array<{ id: string; name: string }> }`，仅启用门店；登录页用于选择门店 |
+| `GET /public/hotels` | 公开 | `{ items: Array<{ id: string; name: string; enabled: boolean }> }`；默认只含启用门店，`?includeDisabled=true` 时包含停用门店（登录页用于在停用门店账号与启用门店同名时选择归属，仅暴露门店名与状态，不暴露业务数据） |
 | `POST /admin/hotels` | `hotel:manage`（运维） | `HotelInput`，`id` 由服务端生成 |
 | `PATCH /admin/hotels/:id` | `hotel:manage`（运维） | `Partial<HotelInput>`，停用最后一家门店返回 409 |
 

@@ -122,16 +122,18 @@ export function toSessionUser(staff: StaffIdentity): SessionUser {
  *
  * 账号只在门店内唯一（见 005 迁移的 UNIQUE (hotel_id, username)），所以同一用户名
  * 可能对应多家门店的账号（**含已停用门店** —— 停用门店的运维仍需从登录页登录去
- * 重新启用门店）。解析规则以「密码匹配的账号数」为准（见 API.md「数据范围与酒店参数」）：
- * - 逐个校验该用户名下的全部候选（每个候选只跑一次 scrypt，时序不因命中顺序而不同；
- *   停用账号同样参与校验，只是不算命中）；
- * - 提供了 `hotelId` 时先在该门店的候选里匹配，命中即登录（前端自动提交的门店可能
- *   只是「首家启用门店」，账号其实属于另一家），未命中再在其余门店的同名候选里匹配；
- * - 汇总所有密码匹配的账号：恰好 1 个 → 登录并返回其真实 `hotelId`；
- *   多个 → 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）由前端选门店；
- *   0 个 → 401，不泄露账号分布（也不泄露哪家门店有同名账号）；
+ * 重新启用门店）。解析规则以「密码匹配的账号**集合**」为准（见 API.md「数据范围与酒店参数」）：
+ * - 按用户名收集全部门店的候选（含停用门店），逐个校验密码且不短路
+ *   （每个候选只跑一次 scrypt，时序不因命中位置而不同；停用账号同样参与校验，但不计入集合）；
+ * - `|M| = 0` → 401，不泄露账号分布（也不泄露哪家门店有同名账号）；
+ * - `|M| = 1` → 直接登录该账号并返回其真实 `hotelId`；`hotelId` 只作提示，
+ *   **不覆盖**唯一结果（前端自动提交的门店往往只是「首家启用门店」）；
+ * - `|M| > 1` → `hotelId` 命中其中恰好一个时登录该账号，否则 400 `VALIDATION_ERROR`
+ *   （`fieldErrors.hotelId`）由前端选门店；
  * - `hotelId` 指向不存在的门店返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
  *
+ * 「指定门店命中即登录」的老口径会让同名同密码的停用门店运维被登录成启用门店的前台，
+ * 停用门店就再也打不开了，因此这里一律先算完整集合再决定。
  * 登录本身**不检查门店启用状态**（能不能写由各管理接口判定）。
  */
 export function authenticate(
@@ -153,7 +155,7 @@ export function authenticate(
     throw errors.invalidCredentials()
   }
 
-  // 每个候选都跑一次密码校验（不短路），再用「匹配 + 启用」筛出可登录的账号：
+  // 每个候选都跑一次密码校验（不短路），再用「匹配 + 启用」筛出可登录的账号集合 M：
   // 短路会让响应时间暴露「账号是否存在 / 是否停用 / 命中在第几位」。
   const matches: LoginRow[] = []
   for (const candidate of candidates) {
@@ -163,24 +165,24 @@ export function authenticate(
     }
   }
 
-  if (hotelId !== undefined) {
-    // 该门店优先：自动提交的门店若真有同名的正确账号，就登录它
-    const scoped = matches.find((candidate) => candidate.hotel_id === hotelId)
-    if (scoped !== undefined) {
-      return createSession(scoped.id)
-    }
+  if (matches.length === 0) {
+    throw errors.invalidCredentials()
   }
-
   if (matches.length === 1) {
+    // 唯一匹配：hotelId 只作提示，不能把它当作「先命中」的短路条件
     return createSession(matches[0]!.id)
   }
-  if (matches.length > 1) {
-    // 同名且密码相同的账号才是真正无法区分的情况，交给前端选门店
-    throw errors.validation('该账号在多家门店存在，请选择门店', {
-      hotelId: '该账号在多家门店存在，请选择门店',
-    })
+
+  // 同名且密码相同的账号确实无法区分，才需要前端指定门店
+  if (hotelId !== undefined) {
+    const scoped = matches.filter((candidate) => candidate.hotel_id === hotelId)
+    if (scoped.length === 1) {
+      return createSession(scoped[0]!.id)
+    }
   }
-  throw errors.invalidCredentials()
+  throw errors.validation('该账号在多家门店存在，请选择门店', {
+    hotelId: '该账号在多家门店存在，请选择门店',
+  })
 }
 
 /** 按用户名跨店收集候选账号（含停用门店：停用门店的员工同样需要登录）。 */
