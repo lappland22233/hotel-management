@@ -8,7 +8,8 @@ import { resolveHotelId, resolveWritableHotelId } from '../../http/scope.ts'
 import { parseWith } from '../../http/validation.ts'
 import { getDb, withTransaction } from '../../db/index.ts'
 import { nightDates, nowIso } from '../../lib/date.ts'
-import { countUsableRooms } from '../shared/availability.ts'
+import { countUsableRoomsAfterChange } from '../shared/availability.ts'
+import type { UsableSupplyAdjustment } from '../shared/availability.ts'
 import { toRoom } from '../shared/mappers.ts'
 import type { RoomRow } from '../shared/mappers.ts'
 import {
@@ -96,21 +97,22 @@ function loadActiveReservations(roomTypeId: string, hotelId: string): ActiveRese
 }
 
 /**
- * 停用或置维修后，该房型**逐晚**的可售房量是否还够安置区间内的活跃预订。
+ * 变更后该房型的可用房量是否还够安置区间内的活跃预订（逐晚校验）。
  *
  * 只比较总数会漏掉两类问题，因此这里按房晚展开：
  * - 已分房的预订（含 `checked_in`）同样占用当晚的一间房，必须计入需求，
  *   否则「A 已入住、B 有待入住预订」时把 B 置维修会被放行，B 的客人反而无房；
  * - 两笔日期不重叠的预订不能当成同时占用，否则会误拒合法的停用操作。
  *
- * 供给 = 变更后该房型的可用房量（`enabled = 1 AND maintenance = 0` 且排除本次变更的房间）；
- * 需求 = 该晚重叠的活跃预订数；只要有一晚 `需求 > 供给` 就 409，并指出具体日期。
+ * 供给 = **变更后**该房型的可用房量（`adjustment` 表达房间进出该房型，见
+ * `countUsableRoomsAfterChange`）；需求 = 该晚重叠的活跃预订数；
+ * 只要有一晚 `需求 > 供给` 就 409，并指出具体日期与房型。
  * 不逐一匹配具体房间（数量够即可），已绑定本房间的预订由调用方先拦截。
  */
 function assertUsableRoomsRemainAfterChange(
   roomTypeId: string,
-  roomId: string,
   hotelId: string,
+  adjustment: UsableSupplyAdjustment,
 ): void {
   const reservations = loadActiveReservations(roomTypeId, hotelId)
   if (reservations.length === 0) {
@@ -129,7 +131,8 @@ function assertUsableRoomsRemainAfterChange(
     }
   }
 
-  const supply = countUsableRooms(roomTypeId, hotelId, roomId)
+  const supply = countUsableRoomsAfterChange(roomTypeId, hotelId, adjustment)
+  const typeLabel = `${roomTypeName(roomTypeId, hotelId)}（${roomTypeId}）`
   for (const night of nightDates(from, to)) {
     let demand = 0
     for (const reservation of reservations) {
@@ -139,10 +142,18 @@ function assertUsableRoomsRemainAfterChange(
     }
     if (demand > supply) {
       throw errors.invalidState(
-        `${night} 当晚该房型可用房量不足（库存不足），停用或置维修会导致已售出的预订无法入住，请先处理该房型的预订`,
+        `${night} 当晚房型「${typeLabel}」可用房量不足（库存不足），停用或置维修会导致已售出的预订无法入住，请先处理该房型的预订`,
       )
     }
   }
+}
+
+/** 房型名仅用于错误文案：调用方已校验房型存在，缺失时退回 id 便于定位。 */
+function roomTypeName(roomTypeId: string, hotelId: string): string {
+  const row = getDb()
+    .prepare('SELECT name FROM room_types WHERE id = ? AND hotel_id = ?')
+    .get(roomTypeId, hotelId) as { name: string } | undefined
+  return row?.name ?? roomTypeId
 }
 
 /** 房间管理：查看对全部员工开放，维护仅经理与运维管理员。 */
@@ -226,13 +237,26 @@ adminRoomsRouter.patch('/rooms/:id', requirePermission('room:manage'), (req, res
     throw errors.invalidState('该房间仍有未完成的预订或入住，不能置为维修')
   }
 
-  // 停用或置维修会让该房间退出可售库存：逐晚校验变更后该房型的可用房量，
-  // 不足以安置区间内的活跃预订（含已分房的占用）时按 409 拒绝，
-  // 避免已售出的库存变成住不进去的房间（已绑定该房间的活跃预订由上面的检查拦截）。
+  // 变更后房间的房型与可售状态：停用、置维修、换房型都会改变某个房型的可用房量，
+  // 必须按「变更后」的供给逐晚校验，避免已售出的库存变成住不进去的房间
+  // （已绑定该房间的活跃预订由上面的检查拦截）。
+  const nextRoomTypeId = input.roomTypeId ?? existing.room_type_id
   const nextEnabled = input.enabled ?? (existing.enabled === 1)
   const nextMaintenance = input.maintenance ?? (existing.maintenance === 1)
-  if (!nextEnabled || nextMaintenance) {
-    assertUsableRoomsRemainAfterChange(input.roomTypeId ?? existing.room_type_id, id, hotelId)
+  const roomTypeChanged = nextRoomTypeId !== existing.room_type_id
+  // 变更后这间房是否仍能入住：决定它是否给新房型贡献 1 间供给。
+  const nextUsable = nextEnabled && !nextMaintenance
+
+  if (roomTypeChanged) {
+    // 换房型：旧房型少了这间房（无论它原本是否可用），新房型多了它（可用时才计入），
+    // 两边各校验一次 —— 只校验新房型会漏掉旧房型「少一间房却还顶着已售预订」。
+    assertUsableRoomsRemainAfterChange(existing.room_type_id, hotelId, { excludeRoomId: id })
+    assertUsableRoomsRemainAfterChange(nextRoomTypeId, hotelId, {
+      includeRoomId: id,
+      includeAsUsable: nextUsable,
+    })
+  } else if (!nextUsable) {
+    assertUsableRoomsRemainAfterChange(existing.room_type_id, hotelId, { excludeRoomId: id })
   }
 
   const assignments: string[] = []

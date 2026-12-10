@@ -41,6 +41,37 @@ export function countUsableRooms(
   return row.count
 }
 
+/**
+ * 变更预演用的供给调整：房间换房型、停用或置维修时，
+ * 「变更后」该房型的可用房量往往与当前值不同，不能直接用当前库存校验。
+ */
+export interface UsableSupplyAdjustment {
+  /** 预演变更后退出该房型库存的房间（换出、停用或置维修）。 */
+  excludeRoomId?: string
+  /** 预演变更后进入该房型的房间；仅当 `includeAsUsable` 为真时才贡献 1 间供给。 */
+  includeRoomId?: string
+  /** 该房间在变更后是否仍可入住（`enabled && !maintenance`）。 */
+  includeAsUsable?: boolean
+}
+
+/**
+ * 变更**之后**某房型的可用房量（模拟值）。
+ *
+ * 房间换房型时两边都要看：旧房型少了这间（`excludeRoomId`），
+ * 新房型多了这间（`includeRoomId` + `includeAsUsable`）。
+ * 房间停用/置维修时只影响原房型，`includeAsUsable` 为假即不加回。
+ */
+export function countUsableRoomsAfterChange(
+  roomTypeId: string,
+  hotelId: string,
+  adjustment: UsableSupplyAdjustment = {},
+): number {
+  const base = countUsableRooms(roomTypeId, hotelId, adjustment.excludeRoomId)
+  const gains =
+    adjustment.includeRoomId !== undefined && adjustment.includeAsUsable === true ? 1 : 0
+  return base + gains
+}
+
 function overlappingTypeReservations(
   roomTypeId: string,
   hotelId: string,

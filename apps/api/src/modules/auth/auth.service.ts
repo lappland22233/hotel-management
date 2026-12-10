@@ -124,8 +124,14 @@ export function toSessionUser(staff: StaffIdentity): SessionUser {
  * 可能来自多家门店：
  * - 未提供 `hotelId` 且同名账号跨店存在时返回 400 `VALIDATION_ERROR`
  *   （`fieldErrors.hotelId`），由前端让用户选门店，而不是按创建时间猜一家；
- * - 提供了 `hotelId` 时只在该门店查账号，账号不在该门店仍返回 401，不泄露账号分布；
+ * - 提供了 `hotelId` 时**优先**只在该门店查账号；该门店没有此账号时回退到全部门店
+ *   （含停用门店）按用户名查找：用户名全局唯一时按该账号登录并返回真实 `hotelId`，
+ *   同名多家仍返回 401，不泄露账号分布；
  * - 门店本身不存在返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`）。
+ *
+ * 回退是为了运维能从登录页重新启用门店：门店停用后不出现在 `GET /public/hotels`，
+ * 前端只能拿到「首家启用门店」的 `hotelId`，若严格按门店校验，停用门店的运维就永远进不来。
+ * 登录本身**不检查门店启用状态**（能不能写由各管理接口判定）。
  */
 export function authenticate(
   username: string,
@@ -148,9 +154,23 @@ export function authenticate(
           ORDER BY created_at ASC, id ASC`,
       )
       .all(username, hotelId) as unknown as LoginRow[]
-    return signIn(scoped, password)
+    if (scoped.length > 0) {
+      return signIn(scoped, password)
+    }
+    // 该门店没有此账号：可能前端传的是「首家启用门店」，而账号属于另一家（甚至已停用的）门店。
+    // 只有用户名全局唯一时才回退，同名多家一律 401，避免按创建时间猜一家。
+    return signIn(singleHotelRows(username, false), password)
   }
 
+  return signIn(singleHotelRows(username, true), password)
+}
+
+/**
+ * 按用户名跨店查找账号（含停用门店：停用门店的员工同样需要登录）。
+ * `rejectAmbiguous` 为真时同名多家返回 400（由前端选门店）；
+ * 为假时返回 401 —— 此时调用方已给过 `hotelId`，只是该门店没有这个账号。
+ */
+function singleHotelRows(username: string, rejectAmbiguous: boolean): LoginRow[] {
   const rows = getDb()
     .prepare(
       `SELECT id, username, display_name, role, password_hash, enabled, hotel_id
@@ -162,13 +182,16 @@ export function authenticate(
 
   const hotels = new Set(rows.map((row) => row.hotel_id))
   if (hotels.size > 1) {
+    if (!rejectAmbiguous) {
+      throw errors.invalidCredentials()
+    }
     // 停用账号也计入判断：否则「是否返回 400」会泄露哪家门店有启用中的同名账号
     throw errors.validation('该账号在多家门店存在，请选择门店', {
       hotelId: '该账号在多家门店存在，请选择门店',
     })
   }
 
-  return signIn(rows, password)
+  return rows
 }
 
 /** 在给定的同名账号集合里按密码命中一个启用的账号并建立会话。 */

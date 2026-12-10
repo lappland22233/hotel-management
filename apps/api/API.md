@@ -275,9 +275,11 @@ interface AuditLog {
 
 - `room_types`、`rooms`、`reservations`、`staff` 均带 `hotelId`。普通员工的所有查询与写入自动限定为所属酒店，跨店资源一律返回 404（不泄露存在性）。
 - 管理接口统一接受可选查询参数 `hotelId`：`ops_admin` 用它切换门店；其他角色传入会被忽略并按本店处理。
-- 停用的门店（`enabled: false`）不能再接单：公开房型查询、`GET /public/hotels` 都不返回它；指向停用门店的 `hotelId` 在管理查询与 `POST /admin/reservations` 等写接口上一律 404 `NOT_FOUND`（`ops_admin` 可以读取其历史数据用于对账，但不能新建预订/房型/房间）。`hotel:manage` 的门店详情与编辑仍可用于重新启用。
+- 停用的门店（`enabled: false`）不能再接单：公开房型查询、`GET /public/hotels` 都不返回它；指向停用门店的 `hotelId` 在管理查询与 `POST /admin/reservations` 等写接口上一律 404 `NOT_FOUND`（`ops_admin` 可以读取其历史数据用于对账，但不能新建预订/房型/房间）。
+- 停用门店前必须结清在途订单：该门店存在 `reserved` 或 `checked_in` 的预订时，`PATCH /admin/hotels/:id { enabled: false }` 返回 409 `INVALID_STATE`。已停用门店的历史订单仍可通过 `POST /admin/reservations/:id/cancel` 与 `POST /admin/reservations/:id/check-out` 结清（这两个动作不要求门店处于启用状态），但不能再办理入住。
+- `hotel:manage` 的门店详情与编辑仍可用于重新启用停用门店。
 - 公开查询接受可选 `hotelId`；省略时使用首家启用酒店，保持门户现有调用不变。
-- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`：省略且同名账号存在于多家门店时返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）；提供 `hotelId` 时只在该门店校验，账号不存在仍返回 401 `INVALID_CREDENTIALS`，不泄露账号分布。
+- 账号在门店内唯一，因此不同门店可能有同名账号。`POST /auth/login` 支持可选 `hotelId`：省略且同名账号存在于多家门店时返回 400 `VALIDATION_ERROR`（`fieldErrors.hotelId`「该账号在多家门店存在，请选择门店」）；提供 `hotelId` 时优先在该门店校验；该门店没有此账号但该用户名在全部门店（含停用门店）中唯一时，回退到唯一账号登录，保证停用门店的运维仍能从登录页进入并重新启用门店。账号在多家门店同名且指定门店不匹配时返回 401 `INVALID_CREDENTIALS`，不泄露账号分布。登录本身不检查门店启用状态，是否可写由各管理接口判定。
 
 ```ts
 interface Hotel {

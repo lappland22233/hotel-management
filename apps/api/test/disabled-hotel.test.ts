@@ -9,7 +9,7 @@ import {
   removeEnvDir,
   startServer,
 } from './support.ts'
-import type { ApiResponse, Client } from './support.ts'
+import type { Client } from './support.ts'
 
 interface ErrorBody {
   code: string
@@ -43,6 +43,9 @@ const RIVERSIDE = 'hotel-riverside'
  * - 公开房型查询指向停用门店 → 404，`GET /public/hotels` 不返回它；
  * - 管理侧 `ops_admin` 显式指定停用门店：**读**接口允许（对账），**写**接口 404；
  * - 普通角色所属门店被停用后，写接口一律 404；
+ * - 停用门店前必须结清在途订单（`reserved` / `checked_in`），否则 `PATCH /admin/hotels/:id` 409；
+ * - 已停用门店的在途订单仍可被 `cancel` / `check-out` 结清（这两个动作不校验门店启用），
+ *   但不能再 `check-in`；
  * - `PATCH /admin/hotels/:id` 不受限制，停用门店必须还能被编辑与重新启用。
  */
 describe('停用门店不再接单', () => {
@@ -119,6 +122,14 @@ describe('停用门店不再接单', () => {
     const signedIn = await login(riversideFrontDesk, staffUsername, staffPassword)
     assert.equal(signedIn.status, 200)
     assert.equal(signedIn.body.user.hotelId, RIVERSIDE)
+
+    // 停用河畔分店前先结清它的在途订单：新语义下门店还有 reserved/checked_in 时 409
+    const settled = await ops.request<Reservation>(
+      'POST',
+      '/admin/reservations/reservation-riverside-reserved/cancel',
+      { body: { hotelId: RIVERSIDE }, idempotencyKey: nextIdempotencyKey('disabled-hotel-settle') },
+    )
+    assert.equal(settled.status, 200, `结清河畔分店预订失败：${JSON.stringify(settled.body)}`)
 
     // 停用河畔分店
     const disabled = await ops.request<Hotel>('PATCH', `/admin/hotels/${RIVERSIDE}`, {
@@ -220,35 +231,62 @@ describe('停用门店不再接单', () => {
     assert.equal(report.status, 200)
   })
 
-  test('停用门店的预订动作（改期/取消/入住/退房）同样 404，详情仍可读', async () => {
+  test('停用门店的预订动作：改期/入住仍 404，结清动作不再被门店启用卡住，详情仍可读', async () => {
     const list = await ops.request<PageBody<{ id: string }>>('GET', '/admin/reservations', {
       query: `hotelId=${RIVERSIDE}&pageSize=100`,
     })
     assert.equal(list.status, 200)
     const target = list.body.items[0]
     assert.ok(target, '演示数据里河畔分店应有历史预订')
+    const targetId = target.id
 
-    const patched = await ops.request<ErrorBody>('PATCH', `/admin/reservations/${target.id}`, {
+    const patched = await ops.request<ErrorBody>('PATCH', `/admin/reservations/${targetId}`, {
       body: { guestCount: 1, hotelId: RIVERSIDE },
     })
     assert.equal(patched.status, 404)
     assert.equal(patched.body.code, 'NOT_FOUND')
 
-    for (const action of ['cancel', 'check-in', 'check-out']) {
-      const response: ApiResponse<ErrorBody> = await ops.request<ErrorBody>(
-        'POST',
-        `/admin/reservations/${target.id}/${action}`,
-        {
-          body: action === 'check-in' ? { roomId: 'riverside-room-1' } : {},
-          idempotencyKey: nextIdempotencyKey(`disabled-hotel-${action}`),
-        },
-      )
-      assert.equal(response.status, 404, `${action} 属于写操作，停用门店应一律 404`)
-      assert.equal(response.body.code, 'NOT_FOUND')
-    }
+    // 不能开始新入住：门店停用后 check-in 仍按写接口校验门店启用
+    const checkInBlocked = await ops.request<ErrorBody>(
+      'POST',
+      `/admin/reservations/${targetId}/check-in`,
+      {
+        body: { roomId: 'room-riverside-501', hotelId: RIVERSIDE },
+        idempotencyKey: nextIdempotencyKey('disabled-hotel-checkin'),
+      },
+    )
+    assert.equal(checkInBlocked.status, 404, '停用门店不能办理入住')
+    assert.equal(checkInBlocked.body.code, 'NOT_FOUND')
+
+    // 结清动作（取消 / 退房）不校验门店启用：先在库里放回一条在途订单，再逐个结清
+    const { getDb } = await import('../src/db/index.ts')
+    getDb()
+      .prepare(`UPDATE reservations SET status = 'reserved', room_id = NULL WHERE id = ?`)
+      .run(targetId)
+    const cancelled = await ops.request<Reservation>(
+      'POST',
+      `/admin/reservations/${targetId}/cancel`,
+      { body: { hotelId: RIVERSIDE }, idempotencyKey: nextIdempotencyKey('disabled-hotel-cancel') },
+    )
+    assert.equal(cancelled.status, 200, `停用门店仍必须能取消在途订单：${JSON.stringify(cancelled.body)}`)
+    assert.equal(cancelled.body.status, 'cancelled')
+
+    getDb()
+      .prepare(`UPDATE reservations SET status = 'checked_in', room_id = ? WHERE id = ?`)
+      .run('room-riverside-501', targetId)
+    const checkedOut = await ops.request<Reservation>(
+      'POST',
+      `/admin/reservations/${targetId}/check-out`,
+      {
+        body: { hotelId: RIVERSIDE },
+        idempotencyKey: nextIdempotencyKey('disabled-hotel-checkout'),
+      },
+    )
+    assert.equal(checkedOut.status, 200, `停用门店仍必须能退房：${JSON.stringify(checkedOut.body)}`)
+    assert.equal(checkedOut.body.status, 'checked_out')
 
     // 详情属于读接口，运维仍可用于对账
-    const detail = await ops.request('GET', `/admin/reservations/${target.id}`, {
+    const detail = await ops.request('GET', `/admin/reservations/${targetId}`, {
       query: `hotelId=${RIVERSIDE}`,
     })
     assert.equal(detail.status, 200)

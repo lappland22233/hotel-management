@@ -19,8 +19,9 @@ import { addDays, countNights, nightDates } from '../../lib/date.ts'
  *   `amountBase = fromCny(toCny(amount, 房型币种), 门店本币)`；
  *   `byDate` / `byRoomType` / `totalCents` 一律是**门店本币分**，与 `currency` 同币种；
  *   缺少房型币种、门店本币或 `displayCurrency` 币种的汇率时整单 400，绝不按 1:1 静默算错；
- * - `displayCurrency` 的目标金额同样以 CNY 中转：
- *   `converted.totalCents = round(totalCnyCents × ratePerCny(target))`，`converted.currency` 与金额同币种；
+ * - `displayCurrency` 的目标金额以本币金额为中转（**已展示的值**，不是未取整的中转值）：
+ *   `converted.totalCents = round(totalCents / ratePerCny(本币) × ratePerCny(target))`；
+ *   `target === 本币` 时严格等于 `totalCents`（先判等短路），避免同币种报表出现两个合计。
  * - `totalCents` 由 `byDate` 累加得出，`byRoomType` 与 `byDate` 同源，因此三者恒等。
  *
  * 实现上一次查出区间内的预订（`checkin_date < to + 1 AND checkout_date > from`，
@@ -229,9 +230,6 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
   const byTypeIndex = new Map<string, RevenueByRoomType>()
   let nights = 0
   let countedReservations = 0
-  // 以 CNY 计的总金额（分），`displayCurrency` 从它再折到目标币种。
-  // 门店本币是 CNY 时它就等于 totalCents；其它本币时两者按汇率互换。
-  let totalCnyCents = 0
 
   for (const reservation of reservations) {
     // 房晚按入住日裁剪到 `[from, to]`：跨出 `to` 的只计到 `to` 当天
@@ -251,7 +249,6 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
     )
     const amountBasePerNight = Math.round(fromCny(amountCnyPerNight, currency, ratePerCny))
     countedReservations += 1
-    totalCnyCents += amountCnyPerNight * billed.length
 
     const typeEntry = byTypeIndex.get(reservation.room_type_id) ?? {
       roomTypeId: reservation.room_type_id,
@@ -294,7 +291,11 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
     byRoomType,
   }
 
-  // displayCurrency 从 CNY 再折到目标币种：amountTarget = cnyAmount * ratePerCny(target)。
+  // displayCurrency 从**本币金额**（已逐晚取整、即报表展示的合计）再折到目标币种：
+  // amountTarget = round(toCny(totalCents, 本币) × ratePerCny(target))。
+  // 必须用已展示的 totalCents 反算：`totalCents` 是逐晚取整后的累加，
+  // 若改用未取整的中转总额，同一币种下两个合计会差 1 分（9.99 与 10.00）。
+  // 同币种先判等短路，避免浮点误差让严格相等的两处合计对不上。
   // 缺少该币种的汇率时整单 400（与房型币种、门店本币缺汇率一致），
   // 绝不返回一个币种与金额不匹配的 converted。
   if (query.displayCurrency !== undefined) {
@@ -302,7 +303,10 @@ export function buildRevenueReport(query: RevenueQuery): RevenueReport {
     report.converted = {
       currency: query.displayCurrency,
       ratePerCny: targetRatePerCny,
-      totalCents: Math.round(totalCnyCents * targetRatePerCny),
+      totalCents:
+        query.displayCurrency === currency
+          ? totalCents
+          : Math.round(toCny(totalCents, currency, ratePerCny) * targetRatePerCny),
     }
   }
 

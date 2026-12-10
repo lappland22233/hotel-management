@@ -25,6 +25,7 @@ interface Room {
   id: string
   roomNumber: string
   roomTypeId: string
+  floor: string
   enabled: boolean
   maintenance: boolean
 }
@@ -50,6 +51,9 @@ interface Result<T> {
  *
  * 修复后：取该房型所有活跃预订（`reserved` / `checked_in`）的 `[min(checkin), max(checkout))`，
  * 逐晚比较「重叠预订数（含已分房）」与「变更后可用房量」，任一晚不足即 409 并指出日期。
+ *
+ * 同一口径也覆盖**换房型**：变更后旧房型少了这间房、新房型多了它（仅当变更后仍可入住），
+ * 两侧都要逐晚校验 —— 只看新房型会漏掉旧房型「少一间却还顶着已售预订」。
  *
  * 每个用例自建房型与房间（名称/房号带时间戳），日期用互不重叠的远期窗口。
  */
@@ -288,5 +292,165 @@ describe('停用/维修房间的逐晚库存校验', () => {
     const kept = rooms.body.items.find((item) => item.id === roomB.id)
     assert.equal(kept?.enabled, true, '被拒绝的变更不能落库')
     assert.equal(kept?.maintenance, false)
+  })
+
+  test('原房型仅 1 间可用 + 1 条未分房预订：把该房间改到别的房型并停用返回 409', async () => {
+    const oldType = await createRoomType('换房型-旧单间')
+    const newType = await createRoomType('换房型-新空型')
+    const onlyRoom = await createRoom(oldType.id)
+    await reserve(oldType.id, 450, 452)
+
+    // 房间离开旧房型后旧房型一间可用房都不剩，那条未分房预订就无处安置
+    const blocked = await patchRoom(onlyRoom.id, { roomTypeId: newType.id, enabled: false })
+    assert.equal(blocked.status, 409, JSON.stringify(blocked.body))
+    assert.equal(blocked.body.code, 'INVALID_STATE')
+    assert.match(blocked.body.message ?? '', new RegExp(day(450)), 'message 要指出具体日期')
+    assert.match(blocked.body.message ?? '', /库存|入住/)
+    assert.ok(
+      (blocked.body.message ?? '').includes(oldType.name),
+      `message 要指出房型：${blocked.body.message}`,
+    )
+
+    // 换房型 + 停用同样会让旧房型少一间可用房
+    const byMaintenance = await patchRoom(onlyRoom.id, {
+      roomTypeId: newType.id,
+      maintenance: true,
+    })
+    assert.equal(byMaintenance.status, 409, '任一侧不足都要拦')
+    assert.equal(byMaintenance.body.code, 'INVALID_STATE')
+    assert.match(byMaintenance.body.message ?? '', new RegExp(day(450)))
+  })
+
+  test('原房型 2 间可用 + 1 条未分房预订：把其中一间改到别的房型并停用返回 200', async () => {
+    const oldType = await createRoomType('换房型-旧双间')
+    const newType = await createRoomType('换房型-新空型2')
+    await createRoom(oldType.id)
+    const movingRoom = await createRoom(oldType.id)
+    await reserve(oldType.id, 455, 457)
+
+    // 变更后旧房型仍剩 1 间，需求也是 1，够安置
+    const changed = await patchRoom(movingRoom.id, { roomTypeId: newType.id, enabled: false })
+    assert.equal(changed.status, 200, JSON.stringify(changed.body))
+    assert.equal(changed.body.roomTypeId, newType.id)
+    assert.equal(changed.body.enabled, false)
+
+    // 旧房型只剩 1 间可用，再停用最后一间就该 409
+    const rooms = await manager.request<{ items: Room[] }>('GET', '/admin/rooms', {
+      query: 'pageSize=100',
+    })
+    const lastUsable = rooms.body.items.find(
+      (item) => item.roomTypeId === oldType.id && item.enabled && !item.maintenance,
+    )
+    assert.ok(lastUsable, '旧房型还剩一间可用房')
+    const blockedLast = await patchRoom(lastUsable.id, { enabled: false })
+    assert.equal(blockedLast.status, 409, '旧房型最后一间可用房不能停用')
+    assert.equal(blockedLast.body.code, 'INVALID_STATE')
+  })
+
+  test('改房型但保持启用：200，且新房型库存增加（随后能多接一单）', async () => {
+    const oldType = await createRoomType('换房型-旧房源型')
+    const newType = await createRoomType('换房型-新房源型')
+    await createRoom(oldType.id)
+    const movingRoom = await createRoom(oldType.id)
+
+    const changed = await patchRoom(movingRoom.id, { roomTypeId: newType.id })
+    assert.equal(changed.status, 200, JSON.stringify(changed.body))
+    assert.equal(changed.body.roomTypeId, newType.id)
+    assert.equal(changed.body.enabled, true)
+    assert.equal(changed.body.maintenance, false)
+
+    // 新房型原先没有任何房间，变更后可以接一单
+    const accepted = await manager.request<Reservation>('POST', '/admin/reservations', {
+      body: {
+        roomTypeId: newType.id,
+        checkinDate: day(460),
+        checkoutDate: day(462),
+        guestCount: 1,
+        contactName: '换房型后新单',
+        contactPhone: '13900000033',
+      },
+      idempotencyKey: nextIdempotencyKey('room-disable-new-type'),
+    })
+    assert.equal(accepted.status, 201, `新房型应多出 1 间库存：${JSON.stringify(accepted.body)}`)
+
+    // 旧房型少了这一间：只剩 1 间，第二单就该因库存不足被拒
+    const firstOnOld = await manager.request<Reservation>('POST', '/admin/reservations', {
+      body: {
+        roomTypeId: oldType.id,
+        checkinDate: day(460),
+        checkoutDate: day(462),
+        guestCount: 1,
+        contactName: '换房型后老单',
+        contactPhone: '13900000034',
+      },
+      idempotencyKey: nextIdempotencyKey('room-disable-old-type-1'),
+    })
+    assert.equal(firstOnOld.status, 201, JSON.stringify(firstOnOld.body))
+
+    const conflicted = await manager.request<ErrorBody>('POST', '/admin/reservations', {
+      body: {
+        roomTypeId: oldType.id,
+        checkinDate: day(460),
+        checkoutDate: day(462),
+        guestCount: 1,
+        contactName: '换房型后超卖',
+        contactPhone: '13900000035',
+      },
+      idempotencyKey: nextIdempotencyKey('room-disable-old-type-2'),
+    })
+    assert.equal(conflicted.status, 409, '房间已离开旧房型，旧房型只剩 1 间库存')
+    assert.equal(conflicted.body.code, 'INVENTORY_CONFLICT')
+  })
+
+  test('只改房号 / 楼层等非可售字段：不做库存校验，不会误判为 409', async () => {
+    const roomType = await createRoomType('仅改房号房型')
+    const onlyRoom = await createRoom(roomType.id)
+    // 该房型正好住满（1 间可用 + 1 条未分房预订），但改房号不影响可售房量
+    await reserve(roomType.id, 470, 471)
+
+    roomNumberCounter += 1
+    const renamed = await patchRoom(onlyRoom.id, {
+      roomNumber: `${roomNumberCounter}`,
+      floor: '7',
+    })
+    assert.equal(renamed.status, 200, `改房号不该被库存校验拦下：${JSON.stringify(renamed.body)}`)
+    assert.equal(renamed.body.roomNumber, `${roomNumberCounter}`)
+    assert.equal(renamed.body.floor, '7')
+    assert.equal(renamed.body.enabled, true)
+
+    // 房型未变且仍启用：同样不受影响（回归）
+    const sameType = await patchRoom(onlyRoom.id, { roomTypeId: roomType.id })
+    assert.equal(sameType.status, 200, JSON.stringify(sameType.body))
+    assert.equal(sameType.body.roomTypeId, roomType.id)
+
+    // 相比之下，真正退出库存的停用仍会被拦下
+    const blocked = await patchRoom(onlyRoom.id, { enabled: false })
+    assert.equal(blocked.status, 409, '唯一可用房不能停用')
+    assert.equal(blocked.body.code, 'INVALID_STATE')
+  })
+
+  test('换房型失败的请求不改库：roomTypeId 与 enabled 保持原值', async () => {
+    const oldType = await createRoomType('换房型-回滚型')
+    const newType = await createRoomType('换房型-回滚新')
+    const onlyRoom = await createRoom(oldType.id)
+    await reserve(oldType.id, 465, 467)
+
+    const blocked = await patchRoom(onlyRoom.id, {
+      roomTypeId: newType.id,
+      enabled: false,
+      roomNumber: '滚动房号',
+      floor: '8',
+    })
+    assert.equal(blocked.status, 409)
+    assert.equal(blocked.body.code, 'INVALID_STATE')
+
+    const rooms = await manager.request<{ items: Room[] }>('GET', '/admin/rooms', {
+      query: 'pageSize=100',
+    })
+    const kept = rooms.body.items.find((item) => item.id === onlyRoom.id)
+    assert.equal(kept?.roomTypeId, oldType.id, '失败的换房型不能落库')
+    assert.equal(kept?.enabled, true)
+    assert.equal(kept?.roomNumber, onlyRoom.roomNumber)
+    assert.equal(kept?.floor, onlyRoom.floor)
   })
 })

@@ -78,12 +78,17 @@ interface IdempotentOutcome {
  * 门店作用域用 resolveWritableHotelId 解析（ops_admin 带 hotelId 时按该店，其他角色按本店；
  * 停用门店一律 404），因此切店后同一个键不会回放另一家门店的旧结果。
  *
+ * `allowDisabledHotel` 只放开「门店是否启用」这一条（改用 resolveHotelId）：
+ * 幂等记录仍按门店隔离，用于停用门店的在途订单结清（取消 / 退房），
+ * 否则门店一停用，压在店里的订单就再也退不了房。
+ *
  * 业务写入与幂等记录必须在同一个事务里提交：handler 内部的 withTransaction 是嵌套调用，
  * 由这里的 withTransaction 统一提交。幂等记录写失败时整笔回滚，
  * 不会出现「预订已落库但没记住幂等键」导致同键重试再下一单的情况。
  */
 function idempotentAction(
   handler: (req: Request, res: Response) => IdempotentOutcome,
+  options: { allowDisabledHotel?: boolean } = {},
 ): RequestHandler {
   return (req, res, next) => {
     try {
@@ -91,8 +96,12 @@ function idempotentAction(
       const path = idempotencyPath(req)
       const hash = requestHash(req.body ?? null)
       const staffId = getAuth(res).staff.id
-      // 写动作：停用门店一律 404（读接口仍可查历史数据用于对账）
-      const hotelId = resolveWritableHotelId(res, req)
+      // 写动作默认：停用门店一律 404（读接口仍可查历史数据用于对账）；
+      // 结清在途订单的两个动作例外，作用域仍按门店，只是不校验门店启用
+      const hotelId =
+        options.allowDisabledHotel === true
+          ? resolveHotelId(res, req)
+          : resolveWritableHotelId(res, req)
 
       const replayed = findIdempotent(staffId, hotelId, req.method, path, key, hash)
       if (replayed) {
@@ -187,10 +196,14 @@ adminReservationsRouter.patch(
 adminReservationsRouter.post(
   '/reservations/:id/cancel',
   requirePermission('reservation:manage'),
-  idempotentAction((req, res) => {
-    const { id } = parseWith(idParamsSchema, req.params)
-    return { status: 200, body: cancelReservation(id, resolveWritableHotelId(res, req)) }
-  }),
+  idempotentAction(
+    (req, res) => {
+      const { id } = parseWith(idParamsSchema, req.params)
+      return { status: 200, body: cancelReservation(id, resolveHotelId(res, req)) }
+    },
+    // 取消是结清动作：门店停用后仍必须能把压着的预订取消掉
+    { allowDisabledHotel: true },
+  ),
 )
 
 adminReservationsRouter.post(
@@ -209,11 +222,15 @@ adminReservationsRouter.post(
 adminReservationsRouter.post(
   '/reservations/:id/check-out',
   requirePermission('reservation:operate'),
-  idempotentAction((req, res) => {
-    const { id } = parseWith(idParamsSchema, req.params)
-    return {
-      status: 200,
-      body: checkOut(id, getAuth(res).staff.id, resolveWritableHotelId(res, req)),
-    }
-  }),
+  idempotentAction(
+    (req, res) => {
+      const { id } = parseWith(idParamsSchema, req.params)
+      return {
+        status: 200,
+        body: checkOut(id, getAuth(res).staff.id, resolveHotelId(res, req)),
+      }
+    },
+    // 退房是结清动作：门店停用后仍必须能把已入住的客人退掉
+    { allowDisabledHotel: true },
+  ),
 )

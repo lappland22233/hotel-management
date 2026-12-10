@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
 
-import { createClient, login, prepareEnv, removeEnvDir, startServer } from './support.ts'
+import { createClient, login, nextIdempotencyKey, prepareEnv, removeEnvDir, startServer } from './support.ts'
 import type { Client } from './support.ts'
 
 interface ErrorBody {
@@ -202,6 +202,13 @@ describe('门店新建与编辑', () => {
   })
 
   test('停用最后一家启用门店返回 409 INVALID_STATE', async () => {
+    // 河畔分店还有一条演示用的待入住预订：按新语义必须先结清（取消）才能停用
+    const settled = await ops.request('POST', '/admin/reservations/reservation-riverside-reserved/cancel', {
+      body: { hotelId: RIVERSIDE },
+      idempotencyKey: nextIdempotencyKey('hotels-admin-settle'),
+    })
+    assert.equal(settled.status, 200, `结清河畔分店预订失败：${JSON.stringify(settled.body)}`)
+
     // 先把新建的门店与河畔分店停用，只留 hotel-main 一家启用
     for (const id of [createdId, RIVERSIDE]) {
       const disabled = await ops.request<Hotel>('PATCH', `/admin/hotels/${id}`, {
