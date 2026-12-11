@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="行政套房">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#faf5ff" />
+      <stop offset="1" stop-color="#ede9fe" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg3)" />
+  <rect x="40" y="240" width="720" height="160" rx="14" fill="#ffffff" />
+  <rect x="40" y="198" width="720" height="54" rx="12" fill="#7c3aed" opacity="0.82" />
+  <rect x="90" y="164" width="200" height="52" rx="12" fill="#ffffff" />
+  <rect x="510" y="164" width="200" height="52" rx="12" fill="#ffffff" />
+  <rect x="330" y="320" width="140" height="80" rx="10" fill="#f5f3ff" />
+  <rect x="70" y="70" width="120" height="90" rx="8" fill="#ffffff" opacity="0.75" />
+  <rect x="610" y="70" width="120" height="90" rx="8" fill="#ffffff" opacity="0.75" />
+  <rect x="0" y="400" width="800" height="100" fill="#7c3aed" opacity="0.1" />
+</svg>

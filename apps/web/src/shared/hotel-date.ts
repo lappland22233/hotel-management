@@ -1,15 +1,21 @@
 /**
  * 酒店时区日期工具。
- * 后端配置 HOTEL_TIME_ZONE，前端使用同值的 VITE_HOTEL_TIME_ZONE。
+ * 后端配置 HOTEL_TIME_ZONE；门户的 VITE_HOTEL_TIME_ZONE 必须是所选门店的时区。
  * 日历日统一使用 `YYYY-MM-DD`，房晚区间含入住日、不含离店日。
  */
 
 const DEFAULT_HOTEL_TIME_ZONE = 'Asia/Shanghai'
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 
+/** 环境变量中的门店时区：去除首尾空格，未配置时返回 undefined */
+export function configuredHotelTimeZone(): string | undefined {
+  const value = import.meta.env.VITE_HOTEL_TIME_ZONE?.trim()
+  return value ? value : undefined
+}
+
 /** 当前配置的酒店 IANA 时区 */
 export function hotelTimeZone(): string {
-  return import.meta.env.VITE_HOTEL_TIME_ZONE || DEFAULT_HOTEL_TIME_ZONE
+  return configuredHotelTimeZone() ?? DEFAULT_HOTEL_TIME_ZONE
 }
 
 /** 酒店时区下的今天，返回 `YYYY-MM-DD` */

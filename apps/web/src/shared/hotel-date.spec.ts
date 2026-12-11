@@ -1,7 +1,7 @@
 /**
  * 日期工具测试：酒店时区今天、房晚计算、日期格式化。
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   countNights,
@@ -10,6 +10,10 @@ import {
   hotelTimeZone,
   isCalendarDate,
 } from './hotel-date'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('hotelToday', () => {
   it('按酒店时区给出当天日历日', () => {
@@ -27,6 +31,18 @@ describe('hotelToday', () => {
   })
 
   it('默认时区回退到 Asia/Shanghai', () => {
+    expect(hotelTimeZone()).toBe('Asia/Shanghai')
+  })
+
+  it('去除时区配置的首尾空格后再计算日期', () => {
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', ' America/Los_Angeles ')
+    expect(hotelTimeZone()).toBe('America/Los_Angeles')
+    // 同一时刻在洛杉矶仍是 7 月 20 日
+    expect(hotelToday(new Date('2027-07-20T20:00:00Z'))).toBe('2027-07-20')
+  })
+
+  it('纯空白的时区配置按未配置处理', () => {
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', '   ')
     expect(hotelTimeZone()).toBe('Asia/Shanghai')
   })
 })
