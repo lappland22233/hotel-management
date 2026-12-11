@@ -5,6 +5,8 @@
  */
 import { ElButton } from 'element-plus'
 
+import EmptyIllustration from './illustrations/EmptyIllustration.vue'
+
 interface Props {
   /** 是否正在加载 */
   loading?: boolean
@@ -14,6 +16,11 @@ interface Props {
   empty?: boolean
   /** 空态文案 */
   emptyText?: string
+  /**
+   * 空态是否显示装饰插画。
+   * 默认关闭，保持既有页面与测试的表现不变；需要时显式打开。
+   */
+  emptyIllustration?: boolean
   /** 重试回调；不传则不显示重试按钮 */
   onRetry?: () => void
 }
@@ -23,6 +30,7 @@ const props = withDefaults(defineProps<Props>(), {
   error: null,
   empty: false,
   emptyText: '暂无数据',
+  emptyIllustration: false,
   onRetry: undefined,
 })
 
@@ -45,7 +53,11 @@ const retryText = '重试'
     </div>
 
     <div v-else-if="props.empty" class="async-section__state">
-      <p class="async-section__text">{{ props.emptyText }}</p>
+      <!-- 插画只做装饰：不参与标题层级，读屏跳过；需要语义时用 `empty` 插槽自行提供 -->
+      <EmptyIllustration v-if="props.emptyIllustration" aria-hidden="true" label="暂无数据的插画" />
+      <slot name="empty">
+        <p class="async-section__text">{{ props.emptyText }}</p>
+      </slot>
     </div>
 
     <slot v-else />

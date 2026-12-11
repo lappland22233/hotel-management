@@ -1,5 +1,6 @@
 /**
- * 房型列表视图测试：验证加载、失败+重试、空态与有数据分支。
+ * 房型列表视图测试：验证加载、失败+重试、空态、有数据分支，
+ * 以及「导入 CSV」按 `roomType:manage` 显隐（导出只需 `roomType:view`）。
  * 通过 stub api 模块与会话模块，不依赖真实网络。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +12,16 @@ import { ApiError, ErrorCode } from '@/shared/api-client'
 
 const fetchRoomTypes = vi.fn()
 
+/** 可变的角色，用于验证按钮级权限 */
+const sessionMock = vi.hoisted(() => ({ role: 'manager' as 'manager' | 'front_desk' }))
+
 vi.mock('../api/admin-api', () => ({
   fetchRoomTypes: (...args: unknown[]) => fetchRoomTypes(...args),
   createRoomType: vi.fn(),
   updateRoomType: vi.fn(),
+  exportRoomTypesCsv: vi.fn(),
+  importRoomTypes: vi.fn(),
+  fetchPublicRoomTypes: vi.fn(),
   fetchRooms: vi.fn(),
   createRoom: vi.fn(),
   updateRoom: vi.fn(),
@@ -34,7 +41,13 @@ vi.mock('../api/admin-api', () => ({
 }))
 
 vi.mock('@/features/auth/session', () => ({
-  currentUser: () => ({ id: 's1', username: 'manager', displayName: '张经理', role: 'manager' }),
+  currentUser: () => ({
+    id: 's1',
+    username: 'manager',
+    displayName: '张经理',
+    role: sessionMock.role,
+    hotelId: 'h1',
+  }),
   currentCsrfToken: () => 'csrf',
   useSession: () => ({ user: null, csrfToken: null, status: 'authenticated', errorMessage: null }),
   restoreSession: vi.fn(),
@@ -59,6 +72,7 @@ const roomType = {
 
 beforeEach(() => {
   fetchRoomTypes.mockReset()
+  sessionMock.role = 'manager'
 })
 
 afterEach(() => {
@@ -122,5 +136,25 @@ describe('RoomTypesView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('新建房型')
+  })
+
+  it('有 roomType:manage 时可见「导入 CSV」与「导出 CSV」', async () => {
+    fetchRoomTypes.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
+    const wrapper = mount(RoomTypesView, { global })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('导入 CSV')
+    expect(wrapper.text()).toContain('导出 CSV')
+  })
+
+  it('只有 roomType:view 时隐藏「导入 CSV」，仍可导出', async () => {
+    sessionMock.role = 'front_desk'
+    fetchRoomTypes.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
+    const wrapper = mount(RoomTypesView, { global })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('导入 CSV')
+    expect(wrapper.text()).not.toContain('新建房型')
+    expect(wrapper.text()).toContain('导出 CSV')
   })
 })

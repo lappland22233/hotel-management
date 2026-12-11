@@ -4,6 +4,9 @@ import { Router } from 'express'
 import { requireCsrf, requireStaff } from '../../http/auth.ts'
 import { auditMiddleware } from './audit.ts'
 import { adminAuditLogsRouter } from './audit-logs.routes.ts'
+import { adminExchangeRatesRouter } from './exchange-rates.routes.ts'
+import { adminHotelsRouter } from './hotels.routes.ts'
+import { adminReportsRouter } from './reports.routes.ts'
 import { adminReservationsRouter } from './reservations.routes.ts'
 import { adminRoomsRouter } from './rooms.routes.ts'
 import { adminRoomStatusRouter } from './room-status.routes.ts'
@@ -33,9 +36,12 @@ adminRouter.use(requireStaff)
 adminRouter.use(csrfForWrites)
 adminRouter.use(auditMiddleware)
 
+adminRouter.use(adminHotelsRouter)
+adminRouter.use(adminExchangeRatesRouter)
 adminRouter.use(adminRoomStatusRouter)
 adminRouter.use(adminRoomTypesRouter)
 adminRouter.use(adminRoomsRouter)
 adminRouter.use(adminReservationsRouter)
 adminRouter.use(adminStaffRouter)
+adminRouter.use(adminReportsRouter)
 adminRouter.use(adminAuditLogsRouter)

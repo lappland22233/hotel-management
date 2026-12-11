@@ -12,10 +12,13 @@ export function isValidLocalDate(value: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 }
 
-/** 酒店时区的今天。 */
-export function todayInHotelTimeZone(): string {
+/**
+ * 指定 IANA 时区的今天（YYYY-MM-DD）。
+ * 时区非法时由 `Intl.DateTimeFormat` 抛错，调用方自行决定回退。
+ */
+export function todayInTimeZone(timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: config.hotelTimeZone,
+    timeZone,
     calendar: 'gregory',
     numberingSystem: 'latn',
     year: 'numeric',
@@ -29,6 +32,15 @@ export function todayInHotelTimeZone(): string {
     throw new Error('无法解析酒店时区的当前日期')
   }
   return `${year}-${month}-${day}`
+}
+
+/**
+ * 部署配置时区（`HOTEL_TIME_ZONE`）的今天。
+ * 业务判断请优先用「门店时区」的 `hotelToday(hotelId)`（见 shared/availability.ts）：
+ * 跨时区门店的今天可能与本函数的结果相差一天。
+ */
+export function todayInHotelTimeZone(): string {
+  return todayInTimeZone(config.hotelTimeZone)
 }
 
 /** 在日历日上加减天数。 */

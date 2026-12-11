@@ -8,26 +8,13 @@ import { computed } from 'vue'
 
 import { ROOM_STATUS_LABELS } from '../api/types'
 import type { RoomStatus } from '../api/types'
+import { ROOM_STATUS_COLORS } from './charts/theme-colors'
 
 const props = defineProps<{ status: RoomStatus }>()
 
 const label = computed(() => ROOM_STATUS_LABELS[props.status])
-const colorValue = computed(() => {
-  switch (props.status) {
-    case 'available':
-      return 'var(--color-status-available)'
-    case 'reserved':
-      return 'var(--color-status-reserved)'
-    case 'occupied':
-      return 'var(--color-status-occupied)'
-    case 'needs_cleaning':
-      return 'var(--color-status-cleaning)'
-    case 'maintenance':
-      return 'var(--color-status-maintenance)'
-    default:
-      return 'var(--color-text-muted)'
-  }
-})
+/** 与环形图共用同一份主题色映射，避免两处色值漂移 */
+const colorValue = computed(() => ROOM_STATUS_COLORS[props.status] ?? 'var(--color-text-muted)')
 </script>
 
 <template>

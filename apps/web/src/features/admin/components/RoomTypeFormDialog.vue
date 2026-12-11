@@ -17,8 +17,9 @@ import {
 } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 
+import MoneyText from '@/shared/MoneyText.vue'
 import { describeSubmitFailure } from '@/shared/form-errors'
-import { centsToYuan, formatCurrency, yuanToCents } from '@/shared/money'
+import { centsToYuan, yuanToCents } from '@/shared/money'
 import { createRoomType, updateRoomType } from '../api/admin-api'
 import type { AdminRoomType, RoomTypeInput } from '../api/types'
 
@@ -186,10 +187,8 @@ function close(): void {
   emit('close')
 }
 
-/** 预览金额换算结果，避免用户误填分值 */
-const previewRate = computed(() =>
-  formatCurrency(yuanToCents(form.nightlyRateYuan || 0), form.currency),
-)
+/** 预览金额换算结果，避免用户误填分值；币种按用户当前输入实时折算 */
+const previewCents = computed(() => yuanToCents(form.nightlyRateYuan || 0))
 </script>
 
 <template>
@@ -266,7 +265,13 @@ const previewRate = computed(() =>
         />
       </ElFormItem>
 
-      <p class="form-hint">保存后金额为 {{ previewRate }}／每晚（后端以整数分存储）。</p>
+      <p class="form-hint">
+        保存后金额为
+        <MoneyText
+          :amount-cents="previewCents"
+          :currency="form.currency"
+        />／每晚（后端以整数分存储）。
+      </p>
 
       <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>

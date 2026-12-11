@@ -2,6 +2,7 @@
 /**
  * 审计日志 `/admin/audit-logs`，仅 `audit:view` 可见。
  * 日期区间与资源类型筛选 + 分页；`detail` 已脱敏（不含密码），用弹窗展示 JSON。
+ * 「导出 CSV」复用同一筛选项，文件名标注区间，无日期时用「全部」。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import {
@@ -9,6 +10,7 @@ import {
   ElDatePicker,
   ElDialog,
   ElEmpty,
+  ElMessage,
   ElOption,
   ElPagination,
   ElSelect,
@@ -20,10 +22,12 @@ import {
 import { ROLE_LABELS } from '@/features/auth/permissions'
 import type { StaffRole } from '@/features/auth/api/types'
 import AsyncSection from '@/shared/AsyncSection.vue'
+import { downloadCsv } from '@/shared/csv'
 import { describeSubmitFailure } from '@/shared/form-errors'
 import { formatDateTime } from '@/shared/hotel-date'
-import { fetchAuditLogs } from '../api/admin-api'
+import { exportAuditLogsCsv, fetchAuditLogs } from '../api/admin-api'
 import type { AuditLog } from '../api/types'
+import { watchCurrentHotel } from '../hotel-store'
 
 const items = ref<AuditLog[]>([])
 const total = ref(0)
@@ -85,6 +89,31 @@ function applyFilters(): void {
   void load()
 }
 
+/** 导出当前筛选：与列表同口径，文件名在无日期时用「全部」 */
+const exporting = ref(false)
+
+async function handleExport(): Promise<void> {
+  if (exporting.value) {
+    return
+  }
+  exporting.value = true
+  try {
+    const csv = await exportAuditLogsCsv({
+      dateFrom: dateFrom.value || undefined,
+      dateTo: dateTo.value || undefined,
+      resourceType: resourceType.value || undefined,
+    })
+    const from = dateFrom.value || '全部'
+    const to = dateTo.value || '全部'
+    downloadCsv(`审计日志-${from}-${to}.csv`, csv)
+    ElMessage.success('导出已开始，请查看下载文件')
+  } catch (error) {
+    ElMessage.error(describeSubmitFailure(error).message || '导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
 function openDetail(row: AuditLog): void {
   detailRecord.value = row
   detailVisible.value = true
@@ -105,6 +134,12 @@ const detailJson = computed(() => {
 
 watch(page, () => void load())
 watch(pageSize, () => {
+  page.value = 1
+  void load()
+})
+
+/** 顶栏切换门店后重新拉取该店的审计记录 */
+watchCurrentHotel(() => {
   page.value = 1
   void load()
 })
@@ -162,6 +197,14 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
       </label>
 
       <ElButton type="primary" :loading="loading" @click="load">刷新</ElButton>
+      <ElButton
+        :loading="exporting"
+        :disabled="exporting"
+        aria-label="导出当前筛选条件的审计日志 CSV"
+        @click="handleExport"
+      >
+        导出 CSV
+      </ElButton>
     </div>
 
     <div class="surface-card audit__body">

@@ -21,6 +21,10 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
   { path: '/admin/reservations', label: '预订', permissions: ['reservation:view'] },
   { path: '/admin/stays', label: '入住退房', permissions: ['reservation:operate'] },
   { path: '/admin/staff', label: '员工', permissions: ['staff:view'] },
+  // 门店与汇率：平台级维护，仅运维管理员（`hotel:manage`）
+  { path: '/admin/hotels', label: '门店与汇率', permissions: ['hotel:manage'] },
+  // 营收报表：经理与运维（`report:view`），排在审计日志之前
+  { path: '/admin/reports', label: '营收报表', permissions: ['report:view'] },
   { path: '/admin/audit-logs', label: '审计日志', permissions: ['audit:view'] },
 ]
 

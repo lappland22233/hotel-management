@@ -43,10 +43,14 @@ export function idempotencyPath(req: Request): string {
 
 /**
  * 查找已提交的结果。
- * 同键同内容返回原结果；同键不同内容返回 409 IDEMPOTENCY_CONFLICT。
+ * 同员工 + 同门店 + 同方法 + 同路径 + 同键：内容一致返回原结果，内容不同返回 409。
+ *
+ * `hotelId` 进入作用域是必须的：`ops_admin` 切换门店后，同一个键属于新门店的新作用域，
+ * 不能回放到另一家门店的旧结果（见 006 迁移）。
  */
 export function findIdempotent(
   staffId: string,
+  hotelId: string,
   method: string,
   path: string,
   key: string,
@@ -56,9 +60,9 @@ export function findIdempotent(
     .prepare(
       `SELECT request_hash, status_code, response_body
          FROM idempotency_keys
-        WHERE staff_id = ? AND method = ? AND path = ? AND key = ?`,
+        WHERE staff_id = ? AND hotel_id = ? AND method = ? AND path = ? AND key = ?`,
     )
-    .get(staffId, method, path, key) as IdempotencyRow | undefined
+    .get(staffId, hotelId, method, path, key) as IdempotencyRow | undefined
 
   if (!row) {
     return null
@@ -69,9 +73,10 @@ export function findIdempotent(
   return { status: row.status_code, body: JSON.parse(row.response_body) as unknown }
 }
 
-/** 记录成功响应，供同键重试原样回放。 */
+/** 记录成功响应，供同键重试原样回放；作用域与 findIdempotent 一致（含门店）。 */
 export function saveIdempotent(
   staffId: string,
+  hotelId: string,
   method: string,
   path: string,
   key: string,
@@ -82,9 +87,9 @@ export function saveIdempotent(
   getDb()
     .prepare(
       `INSERT INTO idempotency_keys
-         (staff_id, method, path, key, request_hash, status_code, response_body, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (staff_id, method, path, key) DO NOTHING`,
+         (staff_id, hotel_id, method, path, key, request_hash, status_code, response_body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (staff_id, hotel_id, method, path, key) DO NOTHING`,
     )
-    .run(staffId, method, path, key, hash, status, JSON.stringify(body), nowIso())
+    .run(staffId, hotelId, method, path, key, hash, status, JSON.stringify(body), nowIso())
 }

@@ -1,0 +1,466 @@
+import assert from 'node:assert/strict'
+import { after, before, describe, test } from 'node:test'
+
+import {
+  createClient,
+  login,
+  prepareEnv,
+  removeEnvDir,
+  startServer,
+} from './support.ts'
+import type { Client, RawResponse } from './support.ts'
+
+interface PageBody<T> {
+  items: T[]
+  total: number
+}
+
+interface ErrorBody {
+  code: string
+  message: string
+  fieldErrors?: Record<string, string>
+}
+
+interface AdminRoomType {
+  id: string
+  name: string
+  description: string
+  bedType: string
+  capacity: number
+  currency: string
+  nightlyRateCents: number
+  enabled: boolean
+  amenities: string[]
+  imageUrls: string[]
+}
+
+interface ImportResult {
+  created: number
+  updated: number
+  skipped: number
+  errors: Array<{ line: number; message: string }>
+}
+
+const RIVERSIDE = 'hotel-riverside'
+
+/** 契约规定的固定列顺序，导出与导入共用。 */
+const HEADER =
+  'id,name,bedType,capacity,currency,nightlyRateCents,enabled,description,amenities,imageUrls'
+
+const SEPARATOR_NAME = '含逗号描述房型'
+const DISABLED_NAME = '停用测试房型'
+
+/**
+ * 房型 CSV 导入导出。
+ *
+ * 所有断言都基于「真实 HTTP + 真实数据库」，导入用导出的内容原样往返，
+ * 覆盖 BOM、转义、逐行跳过、行数上限、dryRun 回滚与跨店同名隔离。
+ */
+describe('房型导入导出', () => {
+  let dir = ''
+  let close: () => Promise<void>
+  let baseUrl = ''
+  let manager: Client
+  let housekeeping: Client
+  let ops: Client
+  let anonymous: Client
+  let separatorId = ''
+
+  interface RowValues {
+    id?: string
+    name: string
+    bedType?: string
+    capacity?: number | string
+    currency?: string
+    nightlyRateCents?: number | string
+    enabled?: string
+    description?: string
+    amenities?: string
+    imageUrls?: string
+  }
+
+  /** 拼一行 CSV；测试数据本身不含逗号，需要引号的用例单独构造。 */
+  function row(values: RowValues): string {
+    return [
+      values.id ?? '',
+      values.name,
+      values.bedType ?? '1 张 1.8 米大床',
+      String(values.capacity ?? 2),
+      values.currency ?? 'CNY',
+      String(values.nightlyRateCents ?? 50_000),
+      values.enabled ?? 'true',
+      values.description ?? '',
+      values.amenities ?? '',
+      values.imageUrls ?? '',
+    ].join(',')
+  }
+
+  function csv(...rows: string[]): string {
+    return [`${HEADER}\r\n`, ...rows.map((line) => `${line}\r\n`)].join('')
+  }
+
+  async function signIn(username: string, password: string): Promise<Client> {
+    const client = createClient(baseUrl)
+    const response = await login(client, username, password)
+    assert.equal(response.status, 200, `${username} 登录失败`)
+    return client
+  }
+
+  async function exportRaw(client: Client = manager, query = 'format=csv'): Promise<RawResponse> {
+    const raw = await client.requestRaw('GET', '/admin/room-types/export', { query })
+    assert.equal(raw.status, 200, `导出失败：${raw.text.slice(0, 200)}`)
+    return raw
+  }
+
+  async function exportText(): Promise<string> {
+    return (await exportRaw()).text
+  }
+
+  /** 导出内容去掉 BOM 后的数据行（不含表头）。 */
+  function dataLines(text: string): string[] {
+    const lines = text.replace(/^\uFEFF/, '').split('\r\n')
+    lines.pop()
+    return lines.slice(1)
+  }
+
+  async function roomTypes(client: Client = manager, query = 'pageSize=100'): Promise<PageBody<AdminRoomType>> {
+    const response = await client.request<PageBody<AdminRoomType>>('GET', '/admin/room-types', {
+      query,
+    })
+    assert.equal(response.status, 200)
+    return response.body
+  }
+
+  async function importCsv(
+    client: Client,
+    content: string,
+    options: { dryRun?: boolean; hotelId?: string } = {},
+  ): Promise<ImportResult> {
+    const response = await client.request<ImportResult>('POST', '/admin/room-types/import', {
+      body: {
+        format: 'csv',
+        content,
+        ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+        ...(options.hotelId === undefined ? {} : { hotelId: options.hotelId }),
+      },
+    })
+    assert.equal(response.status, 200, `导入失败：${JSON.stringify(response.body)}`)
+    return response.body
+  }
+
+  before(async () => {
+    dir = prepareEnv()
+    const [{ createApp }, { runMigrations }, { seedDemoData }] = await Promise.all([
+      import('../src/app.ts'),
+      import('../src/db/migrate.ts'),
+      import('../src/db/seed.ts'),
+    ])
+    runMigrations()
+    seedDemoData()
+    const server = await startServer(createApp())
+    close = server.close
+    baseUrl = server.baseUrl
+
+    manager = await signIn('manager', 'Manager@2026')
+    housekeeping = await signIn('housekeeping', 'HouseKeeping@2026')
+    ops = await signIn('ops', 'OpsAdmin@2026')
+    anonymous = createClient(baseUrl)
+
+    // 描述含半角逗号：导出行必须整体加引号，导入后原样还原
+    const created = await manager.request<AdminRoomType>('POST', '/admin/room-types', {
+      body: {
+        name: SEPARATOR_NAME,
+        bedType: '2 张 1.2 米单人床',
+        capacity: 2,
+        nightlyRateCents: 52_000,
+        currency: 'CNY',
+        enabled: true,
+        description: '近地铁, 含早餐',
+        amenities: ['免费无线网络', '含早餐'],
+        imageUrls: ['/images/a.jpg', '/images/b.jpg'],
+      },
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    separatorId = created.body.id
+
+    const disabled = await manager.request<AdminRoomType>('POST', '/admin/room-types', {
+      body: {
+        name: DISABLED_NAME,
+        bedType: '1 张 1.5 米大床',
+        capacity: 1,
+        nightlyRateCents: 30_000,
+        currency: 'CNY',
+        enabled: false,
+      },
+    })
+    assert.equal(disabled.status, 201)
+  })
+
+  after(async () => {
+    await close()
+    const { closeDb } = await import('../src/db/index.ts')
+    closeDb()
+    removeEnvDir(dir)
+  })
+
+  test('导出：BOM、固定表头、数据行数与 | 分隔的列表列、enabled 为 true/false', async () => {
+    const raw = await exportRaw()
+    assert.match(raw.headers.get('content-type') ?? '', /text\/csv/)
+    assert.match(raw.headers.get('content-type') ?? '', /charset=utf-8/i)
+    assert.deepEqual([...raw.bytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'CSV 应带 UTF-8 BOM')
+    assert.ok(raw.text.startsWith('\uFEFF'))
+
+    const lines = raw.text.replace(/^\uFEFF/, '').split('\r\n')
+    lines.pop()
+    assert.equal(lines[0], HEADER, '表头与契约的列顺序一致')
+
+    const list = await roomTypes()
+    assert.equal(lines.length - 1, list.total, '导出行数与列表 total 一致')
+    assert.equal(list.total, 6, '4 条演示数据 + 2 条测试数据')
+
+    // 逗号描述整体加引号；列表列用 | 连接
+    assert.ok(raw.text.includes('"近地铁, 含早餐"'), '含逗号的描述必须加引号')
+    const separator = lines.find((line) => line.startsWith(`${separatorId},`))
+    assert.ok(separator, '应能定位到含逗号描述的房型行')
+    assert.ok(separator.includes('免费无线网络|含早餐'))
+    assert.ok(separator.endsWith('/images/a.jpg|/images/b.jpg'))
+
+    // 金额是整数分，启用状态输出 true/false
+    const king = lines.find((line) => line.startsWith('deluxe-king,'))
+    assert.ok(king, '应能定位到演示房型 deluxe-king')
+    assert.ok(king.includes(',2,CNY,68000,true,'), '金额为整数分，enabled 为 true')
+    assert.ok(king.includes('免费无线网络|独立卫浴|空调|迷你吧|电热水壶|吹风机'))
+
+    const disabled = lines.find((line) => line.includes(`,${DISABLED_NAME},`))
+    assert.ok(disabled, '停用房型同样导出')
+    assert.ok(disabled.includes(',30000,false,'), 'enabled 为 false')
+    assert.ok(disabled.endsWith(',,'), '空列表与空描述导出为空列')
+  })
+
+  test('导出的内容原样导入：created=0、全部按 id 更新、errors=[]', async () => {
+    const before = (await roomTypes()).total
+    const content = await exportText()
+    const result = await importCsv(manager, content)
+
+    assert.deepEqual(result, { created: 0, updated: before, skipped: 0, errors: [] })
+
+    const after = await roomTypes()
+    assert.equal(after.total, before, '往返导入不新增房型')
+    const separator = after.items.find((item) => item.id === separatorId)
+    assert.equal(separator?.description, '近地铁, 含早餐', '描述原样还原')
+    assert.deepEqual(separator?.amenities, ['免费无线网络', '含早餐'])
+    assert.deepEqual(separator?.imageUrls, ['/images/a.jpg', '/images/b.jpg'])
+  })
+
+  test('新增一行（id 为空）按 name 新建：created=1', async () => {
+    const before = (await roomTypes()).total
+    const result = await importCsv(
+      manager,
+      csv(row({ name: '导入新增房型', description: '批量导入', amenities: '空调|书桌' })),
+    )
+
+    assert.equal(result.created, 1)
+    assert.equal(result.updated, 0)
+    assert.equal(result.skipped, 0)
+    assert.deepEqual(result.errors, [])
+
+    const after = await roomTypes()
+    assert.equal(after.total, before + 1)
+    const created = after.items.find((item) => item.name === '导入新增房型')
+    assert.ok(created)
+    assert.notEqual(created.id, '', 'id 由服务端生成')
+    assert.deepEqual(created.amenities, ['空调', '书桌'])
+    assert.equal(created.nightlyRateCents, 50_000)
+  })
+
+  test('非法行只跳过该行并记录行号，其余行照常处理', async () => {
+    const content = await exportText()
+    const rowCount = dataLines(content).length
+    // 容量超出 1~20：只有这一行被跳过
+    const invalid = row({ name: '容量非法的房型', capacity: 0 })
+    const result = await importCsv(manager, `${content}${invalid}\r\n`)
+
+    assert.equal(result.updated, rowCount, '其余行照常更新')
+    assert.equal(result.created, 0)
+    assert.equal(result.skipped, 1)
+    assert.equal(result.errors.length, 1)
+    assert.equal(result.errors[0]?.line, rowCount + 2, '表头是第 1 行，非法行紧随最后一条数据')
+
+    // 逐列校验：币种、金额、enabled、name 各一条
+    const cases = [
+      row({ name: '币种非法', currency: 'cny' }),
+      row({ name: '金额非法', nightlyRateCents: -1 }),
+      row({ name: '状态非法', enabled: 'yes' }),
+      row({ name: '床型为空', bedType: '' }),
+    ]
+    const many = await importCsv(manager, csv(...cases))
+    assert.equal(many.created, 0)
+    assert.equal(many.skipped, cases.length)
+    assert.deepEqual(
+      many.errors.map((error) => error.line),
+      [2, 3, 4, 5],
+      '行号从第 2 行开始递增',
+    )
+  })
+
+  test('缺必需列返回 400 VALIDATION_ERROR 且 fieldErrors.content', async () => {
+    const withoutCurrency = 'id,name,bedType,capacity,nightlyRateCents,enabled,description,amenities,imageUrls\r\n'
+    const response = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: `${withoutCurrency},测试房型,大床,2,50000,true,,,` },
+    })
+    assert.equal(response.status, 400)
+    assert.equal(response.body.code, 'VALIDATION_ERROR')
+    assert.ok(response.body.fieldErrors?.content, '错误应挂在 content 字段上')
+    assert.match(response.body.fieldErrors?.content ?? '', /currency/)
+  })
+
+  test('未知列、重复列、空内容与空格式都返回 400', async () => {
+    const unknown = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: `${HEADER},extra\r\n${row({ name: '未知列' })},x` },
+    })
+    assert.equal(unknown.status, 400)
+    assert.ok(unknown.body.fieldErrors?.content)
+
+    const duplicated = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: `${HEADER},name\r\n${row({ name: '重复列' })},x` },
+    })
+    assert.equal(duplicated.status, 400)
+
+    const empty = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: '' },
+    })
+    assert.equal(empty.status, 400)
+    assert.equal(empty.body.code, 'VALIDATION_ERROR')
+
+    const blankHeader = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: '\r\n' },
+    })
+    assert.equal(blankHeader.status, 400)
+
+    const wrongFormat = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'json', content: 'a' },
+    })
+    assert.equal(wrongFormat.status, 400)
+    assert.equal(wrongFormat.body.code, 'VALIDATION_ERROR')
+  })
+
+  test('单次最多 500 数据行：500 行放行、501 行返回 400', async () => {
+    const buildRows = (count: number): string[] =>
+      Array.from({ length: count }, (_unused, index) => row({ name: `批量房型-${index + 1}` }))
+
+    const allowed = await importCsv(manager, csv(...buildRows(500)), { dryRun: true })
+    assert.equal(allowed.created, 500, '500 行（不含表头）是允许的上限')
+    assert.equal(allowed.skipped, 0)
+
+    const overflow = await manager.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content: csv(...buildRows(501)), dryRun: true },
+    })
+    assert.equal(overflow.status, 400)
+    assert.equal(overflow.body.code, 'VALIDATION_ERROR')
+    assert.ok(overflow.body.fieldErrors?.content)
+  })
+
+  test('dryRun 用事务回滚：统计与正式导入一致但不落库', async () => {
+    const before = await roomTypes()
+    const content = csv(
+      row({ name: 'dryRun 新建房型' }),
+      row({ id: separatorId, name: SEPARATOR_NAME, description: 'dryRun 改过的描述' }),
+    )
+
+    const preview = await importCsv(manager, content, { dryRun: true })
+    assert.equal(preview.created, 1)
+    assert.equal(preview.updated, 1)
+
+    const after = await roomTypes()
+    assert.equal(after.total, before.total, 'dryRun 不新增房型')
+    assert.equal(
+      after.items.some((item) => item.name === 'dryRun 新建房型'),
+      false,
+      'dryRun 新建的房型不应存在',
+    )
+    const separator = after.items.find((item) => item.id === separatorId)
+    assert.equal(separator?.description, '近地铁, 含早餐', 'dryRun 的修改必须回滚')
+  })
+
+  test('同名房型按门店隔离：导入只影响本次门店', async () => {
+    const sharedName = '跨店同名单人房'
+    const created = await manager.request<AdminRoomType>('POST', '/admin/room-types', {
+      body: {
+        name: sharedName,
+        bedType: '1 张 1.5 米大床',
+        capacity: 1,
+        nightlyRateCents: 40_000,
+        currency: 'CNY',
+        enabled: true,
+      },
+    })
+    assert.equal(created.status, 201)
+
+    // 运维把同名房型导入另一家门店：应新建，而不是改到 hotel-main 的那条
+    const imported = await importCsv(ops, csv(row({ name: sharedName })), { hotelId: RIVERSIDE })
+    assert.equal(imported.created, 1)
+    assert.equal(imported.updated, 0)
+
+    const mainTypes = await roomTypes()
+    const mainMatches = mainTypes.items.filter((item) => item.name === sharedName)
+    assert.equal(mainMatches.length, 1, '本店仍只有一条同名房型')
+    assert.equal(mainMatches[0]?.id, created.body.id, '本店房型没有被跨店导入改写')
+    assert.equal(mainMatches[0]?.nightlyRateCents, 40_000)
+
+    const riverside = await roomTypes(ops, `hotelId=${RIVERSIDE}&pageSize=100`)
+    const riversideMatches = riverside.items.filter((item) => item.name === sharedName)
+    assert.equal(riversideMatches.length, 1, '另一家门店各自拥有一条')
+    assert.notEqual(riversideMatches[0]?.id, created.body.id, '两家门店的 id 不同')
+    assert.equal(riversideMatches[0]?.nightlyRateCents, 50_000)
+
+    // 经理导入自己的同名房型：走更新而不是新建
+    const updated = await importCsv(manager, csv(row({ name: sharedName, nightlyRateCents: 45_000 })))
+    assert.equal(updated.updated, 1)
+    assert.equal(updated.created, 0)
+  })
+
+  test('权限与参数校验：经理可导入，保洁 403，未登录 401，format 只支持 csv', async () => {
+    const content = csv(row({ name: '权限测试房型' }))
+
+    const forbidden = await housekeeping.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content },
+    })
+    assert.equal(forbidden.status, 403)
+    assert.equal(forbidden.body.code, 'FORBIDDEN')
+
+    const unauthenticated = await anonymous.request<ErrorBody>('POST', '/admin/room-types/import', {
+      body: { format: 'csv', content },
+    })
+    assert.equal(unauthenticated.status, 401)
+
+    // 导出只需要 roomType:view，保洁也能读
+    const exported = await exportRaw(housekeeping)
+    assert.ok(exported.text.includes(HEADER))
+
+    const unsupportedFormat = await manager.request<ErrorBody>('GET', '/admin/room-types/export', {
+      query: 'format=json',
+    })
+    assert.equal(unsupportedFormat.status, 400)
+    assert.equal(unsupportedFormat.body.code, 'VALIDATION_ERROR')
+
+    // 经理导入成功，且该请求被审计记录为一条成功写操作
+    const imported = await importCsv(manager, content)
+    assert.equal(imported.created, 1)
+
+    const logs = await manager.request<PageBody<{ path: string; method: string; statusCode: number }>>(
+      'GET',
+      '/admin/audit-logs',
+      { query: 'resourceType=room-types&pageSize=100' },
+    )
+    assert.equal(logs.status, 200)
+    assert.ok(
+      logs.body.items.some(
+        (item) =>
+          item.path === '/admin/room-types/import' &&
+          item.method === 'POST' &&
+          item.statusCode === 200,
+      ),
+      '正式导入记一条成功写操作',
+    )
+  })
+})

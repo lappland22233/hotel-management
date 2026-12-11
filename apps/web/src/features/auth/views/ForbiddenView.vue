@@ -2,13 +2,15 @@
 /**
  * 无权限页。
  * 说明当前账号无法访问该功能，并提供返回后台或退出登录的入口。
+ * 退出登录区分「服务端已确认注销」与「只退出了本机」，后者必须提示会话可能仍有效。
  */
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElButton, ElMessage } from 'element-plus'
 
+import ForbiddenIllustration from '@/shared/illustrations/ForbiddenIllustration.vue'
 import { ROLE_LABELS } from '../permissions'
-import { currentUser, logout, useSession } from '../session'
+import { LOGOUT_PARTIAL_MESSAGE, currentUser, logout, useSession } from '../session'
 
 const router = useRouter()
 const session = useSession()
@@ -25,8 +27,12 @@ async function handleLogout(): Promise<void> {
   }
   loggingOut.value = true
   try {
-    await logout()
-    ElMessage.success('已退出登录')
+    const { remoteRevoked } = await logout()
+    if (remoteRevoked) {
+      ElMessage.success('已退出登录')
+    } else {
+      ElMessage.warning(LOGOUT_PARTIAL_MESSAGE)
+    }
     await router.replace({ path: '/login' })
   } finally {
     loggingOut.value = false
@@ -37,6 +43,7 @@ async function handleLogout(): Promise<void> {
 <template>
   <main class="forbidden-page">
     <section class="surface-card forbidden-card" aria-labelledby="forbidden-title">
+      <ForbiddenIllustration class="forbidden-card__illustration" aria-hidden="true" />
       <p class="forbidden-card__code">403</p>
       <h1 id="forbidden-title">没有访问权限</h1>
       <p class="forbidden-card__text">
@@ -80,6 +87,10 @@ async function handleLogout(): Promise<void> {
   color: var(--color-status-maintenance);
   font-size: var(--font-size-title);
   font-weight: 600;
+}
+
+.forbidden-card__illustration {
+  max-width: 120px;
 }
 
 .forbidden-card__text {

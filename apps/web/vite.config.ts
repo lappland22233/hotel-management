@@ -37,6 +37,10 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       include: ['src/**/*.spec.ts'],
+      // element-plus 被 vite-node 外置后，其内部 `import AsyncValidator from 'async-validator'`
+      // 由 Node 解析到 CJS 版本，默认导出不是构造函数，导致表单校验在测试里静默失效。
+      // 内联 element-plus 让 Vite 按其 `module` 字段解析依赖，表单校验才能真实生效。
+      server: { deps: { inline: ['element-plus'] } },
     },
   }
 })

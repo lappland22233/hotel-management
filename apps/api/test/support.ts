@@ -103,6 +103,21 @@ export interface Client {
     path: string,
     options?: RequestOptions,
   ) => Promise<ApiResponse<T>>
+  /** 原样返回响应体字节，用于校验 CSV 的 BOM 与换行（`text()` 会吞掉 BOM）。 */
+  requestRaw: (
+    method: string,
+    path: string,
+    options?: RequestOptions,
+  ) => Promise<RawResponse>
+}
+
+export interface RawResponse {
+  status: number
+  headers: Headers
+  /** UTF-8 解码前的原始字节，首三字节可判断 BOM。 */
+  bytes: Uint8Array
+  /** 用 Buffer 解码，保留开头的 BOM 字符。 */
+  text: string
 }
 
 /**
@@ -111,6 +126,31 @@ export interface Client {
  * 导致 method/path 隐式 any 且 options 被推断为 `{}`。
  */
 export function createClient(baseUrl: string): Client {
+  /** 组装请求头：Cookie、CSRF 与幂等键的规则在 request 与 requestRaw 间共用。 */
+  function buildHeaders(method: string, options: RequestOptions): Headers {
+    const headers = new Headers({ Accept: 'application/json, text/csv' })
+    if (client.cookie) {
+      headers.set('Cookie', client.cookie)
+    }
+    if (options.body !== undefined) {
+      headers.set('Content-Type', 'application/json')
+    }
+    if (options.csrf !== false && client.csrfToken && method !== 'GET') {
+      headers.set('X-CSRF-Token', client.csrfToken)
+    }
+    if (options.idempotencyKey !== undefined) {
+      headers.set('Idempotency-Key', options.idempotencyKey)
+    }
+    if (options.origin !== undefined) {
+      headers.set('Origin', options.origin)
+    }
+    return headers
+  }
+
+  function urlFor(path: string, query: string | undefined): string {
+    return `${baseUrl}${path}${query ? `?${query}` : ''}`
+  }
+
   const client: Client = {
     cookie: undefined,
     csrfToken: undefined,
@@ -119,26 +159,9 @@ export function createClient(baseUrl: string): Client {
       path: string,
       options: RequestOptions = {},
     ): Promise<ApiResponse<T>> {
-      const headers = new Headers({ Accept: 'application/json' })
-      if (client.cookie) {
-        headers.set('Cookie', client.cookie)
-      }
-      if (options.body !== undefined) {
-        headers.set('Content-Type', 'application/json')
-      }
-      if (options.csrf !== false && client.csrfToken && method !== 'GET') {
-        headers.set('X-CSRF-Token', client.csrfToken)
-      }
-      if (options.idempotencyKey !== undefined) {
-        headers.set('Idempotency-Key', options.idempotencyKey)
-      }
-      if (options.origin !== undefined) {
-        headers.set('Origin', options.origin)
-      }
-      const search = options.query ? `?${options.query}` : ''
-      const response = await fetch(`${baseUrl}${path}${search}`, {
+      const response = await fetch(urlFor(path, options.query), {
         method,
-        headers,
+        headers: buildHeaders(method, options),
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       })
       if (response.headers.getSetCookie().length > 0) {
@@ -147,6 +170,27 @@ export function createClient(baseUrl: string): Client {
       const text = await response.text()
       const body = text === '' ? (undefined as T) : (JSON.parse(text) as T)
       return { status: response.status, headers: response.headers, body }
+    },
+    async requestRaw(
+      method: string,
+      path: string,
+      options: RequestOptions = {},
+    ): Promise<RawResponse> {
+      const response = await fetch(urlFor(path, options.query), {
+        method,
+        headers: buildHeaders(method, options),
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      })
+      if (response.headers.getSetCookie().length > 0) {
+        client.cookie = sessionCookieFrom(response.headers)
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      return {
+        status: response.status,
+        headers: response.headers,
+        bytes,
+        text: Buffer.from(bytes).toString('utf8'),
+      }
     },
   }
   return client
@@ -157,10 +201,10 @@ export async function login(
   client: Client,
   username: string,
   password: string,
-): Promise<ApiResponse<{ csrfToken: string; user: { id: string; role: string } }>> {
+): Promise<ApiResponse<{ csrfToken: string; user: { id: string; role: string; hotelId: string } }>> {
   const response = await client.request<{
     csrfToken: string
-    user: { id: string; role: string }
+    user: { id: string; role: string; hotelId: string }
   }>('POST', '/auth/login', { body: { username, password }, csrf: false })
   if (response.status === 200) {
     client.csrfToken = response.body.csrfToken

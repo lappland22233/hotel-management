@@ -15,6 +15,8 @@ export interface StaffIdentity {
   displayName: string
   role: StaffRole
   enabled: boolean
+  /** 员工所属门店；非 ops_admin 的全部数据访问都限定为该门店。 */
+  hotelId: string
 }
 
 export interface AuthContext {
@@ -32,6 +34,7 @@ interface SessionJoinRow {
   display_name: string
   role: StaffRole
   enabled: number
+  hotel_id: string
 }
 
 /** 按会话 ID 读取会话与员工，不含过期判断。 */
@@ -39,7 +42,7 @@ function findSessionRow(sessionId: string): SessionJoinRow | undefined {
   return getDb()
     .prepare(
       `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-              st.id AS staff_id, st.username, st.display_name, st.role, st.enabled
+              st.id AS staff_id, st.username, st.display_name, st.role, st.enabled, st.hotel_id
          FROM sessions s
          JOIN staff st ON st.id = s.staff_id
         WHERE s.id = ?`,
@@ -74,6 +77,7 @@ export function toStaffIdentity(row: SessionJoinRow): StaffIdentity {
     displayName: row.display_name,
     role: row.role,
     enabled: row.enabled === 1,
+    hotelId: row.hotel_id,
   }
 }
 

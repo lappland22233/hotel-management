@@ -38,6 +38,13 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: { title: '预订', requiresAuth: true, permissions: ['reservation:view'] },
       },
       {
+        // 独立新建页：列表页的「新建预订」跳到这里，编辑仍用列表页的弹窗
+        path: 'reservations/new',
+        name: 'admin-reservation-new',
+        component: () => import('./views/ReservationNewView.vue'),
+        meta: { title: '新建预订', requiresAuth: true, permissions: ['reservation:manage'] },
+      },
+      {
         path: 'stays',
         name: 'admin-stays',
         component: () => import('./views/StaysView.vue'),
@@ -53,6 +60,20 @@ export const adminRoutes: RouteRecordRaw[] = [
           roles: ['manager', 'ops_admin'],
           permissions: ['staff:view'],
         },
+      },
+      {
+        path: 'hotels',
+        name: 'admin-hotels',
+        component: () => import('./views/HotelsView.vue'),
+        // 菜单在「员工」之后；仅运维管理员可进，普通员工直接访问会跳 /403
+        meta: { title: '门店与汇率', requiresAuth: true, permissions: ['hotel:manage'] },
+      },
+      {
+        path: 'reports',
+        name: 'admin-reports',
+        component: () => import('./views/ReportsView.vue'),
+        // 菜单在「门店与汇率」之后、「审计日志」之前；仅 `report:view`（经理、运维）
+        meta: { title: '营收报表', requiresAuth: true, permissions: ['report:view'] },
       },
       {
         path: 'audit-logs',
