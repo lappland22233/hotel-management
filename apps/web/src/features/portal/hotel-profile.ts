@@ -1,9 +1,11 @@
+import { configuredHotelTimeZone } from '@/shared/hotel-date'
+
 import type { HotelProfile } from './api/types'
 
 const DEMO_HOTEL_ID = 'hotel-main'
 const USE_API = import.meta.env.VITE_PORTAL_DATA_SOURCE === 'api'
 const configuredHotelId = import.meta.env.VITE_HOTEL_ID?.trim() || ''
-const configuredTimeZone = import.meta.env.VITE_HOTEL_TIME_ZONE?.trim() || ''
+const configuredTimeZone = configuredHotelTimeZone() ?? ''
 
 function isValidTimeZone(value: string): boolean {
   try {

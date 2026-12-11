@@ -77,19 +77,31 @@ const progressText = computed(() => {
 let controller: AbortController | null = null
 /** 用户已发起离开列表页的导航；此时不能让越界回退的 replace 取消它 */
 let leavingRoomList = false
+/** 因导航进行中而暂缓的页码回退；导航失败后补做 */
+let pendingPageFallback: (() => void) | null = null
+
+function settleNavigation(): void {
+  leavingRoomList = false
+  const fallback = pendingPageFallback
+  pendingPageFallback = null
+  // 导航失败或被取消后仍停留在列表页时，继续处理越界回退
+  if (fallback !== null && router.currentRoute.value.name === 'portal-room-list') {
+    fallback()
+  }
+}
 
 onBeforeRouteLeave(() => {
   leavingRoomList = true
 })
 
-const removeAfterEach = router.afterEach(() => {
-  leavingRoomList = false
-})
+const removeAfterEach = router.afterEach(settleNavigation)
+const removeErrorHandler = router.onError(settleNavigation)
 
 async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
   controller?.abort()
   const current = new AbortController()
   controller = current
+  pendingPageFallback = null
 
   currentPage.value = page
   loading.value = true
@@ -109,8 +121,13 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
       return
     }
     if (result.items.length === 0 && result.total > 0 && page > 1) {
-      // 用户已经点了其它页面时，先让那次导航完成，避免 replace 把它取消
+      // 用户已经点了其它页面时，先让那次导航完成，避免 replace 把它取消；
+      // 若导航失败仍留在列表页，由 settleNavigation 补做回退
       if (leavingRoomList) {
+        pendingPageFallback = () => {
+          syncQuery(values, 1)
+          void runSearch(values)
+        }
         return
       }
       syncQuery(values, 1)
@@ -176,12 +193,14 @@ watch(
       next.checkinDate === searchValues.value.checkinDate &&
       next.checkoutDate === searchValues.value.checkoutDate &&
       next.guestCount === searchValues.value.guestCount
+    // 即使查询值没变，也要把 URL 解析结果写回表单：
+    // 用户可能提交了被表单校验拦下的无效值，此时父级 searchValues 仍是旧值
+    searchValues.value = {
+      checkinDate: next.checkinDate,
+      checkoutDate: next.checkoutDate,
+      guestCount: next.guestCount,
+    }
     if (!unchanged) {
-      searchValues.value = {
-        checkinDate: next.checkinDate,
-        checkoutDate: next.checkoutDate,
-        guestCount: next.guestCount,
-      }
       void runSearch(searchValues.value, next.page)
     }
   },
@@ -193,6 +212,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   removeAfterEach()
+  removeErrorHandler()
+  pendingPageFallback = null
   controller?.abort()
   controller = null
 })

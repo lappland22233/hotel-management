@@ -53,6 +53,17 @@ describe('门户配置', () => {
     expect(profile.hotelProfile.id).toBe('hotel-riverside')
   })
 
+  it('时区带首尾空格时规范化后通过校验', async () => {
+    vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
+    vi.stubEnv('VITE_HOTEL_ID', 'hotel-riverside')
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', ' America/Los_Angeles ')
+    vi.resetModules()
+
+    const profile = await import('./hotel-profile')
+
+    expect(profile.portalConfigError).toBeNull()
+  })
+
   it('mock 模式不要求门店与时区', async () => {
     vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'mock')
     vi.stubEnv('VITE_HOTEL_ID', '')

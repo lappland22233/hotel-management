@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { ElForm } from 'element-plus'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -249,6 +250,44 @@ it('页码写入列表 URL，详情返回链接保留筛选条件与页码', asy
     expect(backHref.searchParams.get('checkoutDate')).toBe('2027-01-10')
     expect(backHref.searchParams.get('guestCount')).toBe('2')
     expect(backHref.searchParams.get('page')).toBe('2')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('URL 回到默认值时重置表单并清除旧校验错误', async () => {
+  stubPortalEnv()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+    ),
+  )
+
+  const { router, wrapper, open } = await mountPortal()
+  const today = hotelToday()
+  const tomorrow = addDays(today, 1)
+
+  try {
+    await open(`/rooms?checkinDate=${today}&checkoutDate=${tomorrow}&guestCount=2`)
+
+    // 模拟用户把离店日改成入住日并提交；表单校验会拦下，父级查询值仍是默认日期
+    const form = wrapper.findComponent(ElForm)
+    const model = form.props('model') as { checkinDate: string; checkoutDate: string }
+    model.checkoutDate = model.checkinDate
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => {
+      expect(wrapper.find('.el-form-item__error').exists()).toBe(true)
+    })
+
+    // 点击顶部「房型」清空查询串，解析结果与父级旧值相同，但表单仍应恢复默认日期
+    await router.push('/rooms')
+    await flushPromises()
+
+    await vi.waitFor(() => {
+      expect(wrapper.find('.el-form-item__error').exists()).toBe(false)
+    })
   } finally {
     wrapper.unmount()
   }
