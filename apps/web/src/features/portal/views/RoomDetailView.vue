@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ElButton, ElTag } from 'element-plus'
+import { ElTag } from 'element-plus'
 
 import AsyncSection from '@/shared/AsyncSection.vue'
-import { countNights, hotelToday, isCalendarDate } from '@/shared/hotel-date'
+import { countNights, hotelToday } from '@/shared/hotel-date'
 import { formatCurrency } from '@/shared/money'
 import { fetchRoomTypeDetail, toApiError } from '@/features/portal/api/portal-api'
 import { ErrorCode } from '@/shared/api-client'
 import { addDays } from '@/features/portal/date'
+import { parseCalendarDate, parseGuestCount, parsePage } from '@/features/portal/query'
 import type { RoomType } from '@/features/portal/api/types'
 import { canContactHotel, hotelProfile } from '@/features/portal/hotel-profile'
 
@@ -22,23 +23,28 @@ const route = useRoute()
 
 const roomTypeId = computed(() => String(route.params.roomTypeId ?? ''))
 
-function parseGuests(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 2
-}
-
-function parseDate(value: unknown, fallback: string): string {
-  return typeof value === 'string' && isCalendarDate(value) ? value : fallback
-}
-
-const defaultCheckIn = hotelToday()
 const checkinDate = computed(() =>
-  parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn),
+  parseCalendarDate(route.query.checkinDate ?? route.query.checkInDate, hotelToday()),
 )
 const checkoutDate = computed(() =>
-  parseDate(route.query.checkoutDate ?? route.query.checkOutDate, addDays(checkinDate.value, 1)),
+  parseCalendarDate(
+    route.query.checkoutDate ?? route.query.checkOutDate,
+    addDays(checkinDate.value, 1),
+  ),
 )
-const guestCount = computed(() => parseGuests(route.query.guestCount ?? route.query.guests))
+const guestCount = computed(() => parseGuestCount(route.query.guestCount ?? route.query.guests))
+const page = computed(() => parsePage(route.query.page))
+
+/** 返回列表时复用当前 URL 的日期、人数与页码，避免清空筛选条件 */
+const listTarget = computed(() => ({
+  name: 'portal-room-list',
+  query: {
+    checkinDate: checkinDate.value,
+    checkoutDate: checkoutDate.value,
+    ...(guestCount.value === undefined ? {} : { guestCount: String(guestCount.value) }),
+    ...(page.value > 1 ? { page: String(page.value) } : {}),
+  },
+}))
 
 const detail = ref<RoomType | null>(null)
 const loading = ref(false)
@@ -127,14 +133,7 @@ onBeforeUnmount(() => {
     <nav class="room-detail-view__breadcrumb" aria-label="面包屑">
       <RouterLink to="/">首页</RouterLink>
       <span aria-hidden="true">/</span>
-      <RouterLink
-        :to="{
-          name: 'portal-room-list',
-          query: { checkinDate, checkoutDate, guestCount: String(guestCount) },
-        }"
-      >
-        房型
-      </RouterLink>
+      <RouterLink :to="listTarget">房型</RouterLink>
       <span aria-hidden="true">/</span>
       <span aria-current="page">{{ detail?.name ?? '房型详情' }}</span>
     </nav>
@@ -145,8 +144,8 @@ onBeforeUnmount(() => {
         <p class="room-detail-view__empty-desc">
           该房型可能已下线，或不支持所选入住人数。请返回房型列表查看其他房型。
         </p>
-        <RouterLink :to="{ name: 'portal-room-list' }">
-          <ElButton type="primary" plain>返回房型列表</ElButton>
+        <RouterLink :to="listTarget" class="button-link button-link--plain">
+          返回房型列表
         </RouterLink>
       </div>
 
@@ -201,7 +200,7 @@ onBeforeUnmount(() => {
               <dt>入住日期</dt>
               <dd>{{ checkinDate }} 至 {{ checkoutDate }}</dd>
             </div>
-            <div class="room-detail__fact">
+            <div v-if="guestCount !== undefined" class="room-detail__fact">
               <dt>入住人数</dt>
               <dd>{{ guestCount }} 人</dd>
             </div>
@@ -263,13 +262,8 @@ onBeforeUnmount(() => {
           <p v-else class="room-detail__booking-note">酒店联系方式暂未提供。</p>
 
           <div class="room-detail__actions">
-            <RouterLink
-              :to="{
-                name: 'portal-room-list',
-                query: { checkinDate, checkoutDate, guestCount: String(guestCount) },
-              }"
-            >
-              <ElButton plain>返回房型列表</ElButton>
+            <RouterLink :to="listTarget" class="button-link button-link--plain">
+              返回房型列表
             </RouterLink>
           </div>
         </section>
@@ -336,7 +330,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  height: clamp(180px, 22vw, 280px);
   font-size: var(--font-size-body-sm);
   color: var(--color-text-muted);
   background-color: var(--color-page-bg);

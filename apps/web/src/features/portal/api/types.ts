@@ -47,6 +47,8 @@ export interface HotelContact {
 
 /** 酒店基本信息 */
 export interface HotelProfile {
+  /** 门户绑定的门店 ID，与公开查询的 hotelId 一致 */
+  id: string
   name: string
   tagline: string
   introduction: string

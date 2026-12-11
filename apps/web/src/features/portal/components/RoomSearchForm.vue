@@ -94,6 +94,7 @@ function handleReset(): void {
   form.checkinDate = start
   form.checkoutDate = addDays(start, 1)
   form.guestCount = 2
+  formRef.value?.clearValidate()
   emit('search', {
     checkinDate: form.checkinDate,
     checkoutDate: form.checkoutDate,

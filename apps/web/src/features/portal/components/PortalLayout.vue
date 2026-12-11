@@ -42,7 +42,9 @@ const isActive = computed(() => (name: string) => route.name === name)
     </header>
 
     <main class="portal-main">
-      <RouterView />
+      <div class="page-container">
+        <RouterView />
+      </div>
     </main>
 
     <footer class="portal-footer">

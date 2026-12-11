@@ -181,6 +181,7 @@ describe('真实接口模式', () => {
   it('列表和详情使用契约查询字段，解析扁平价格与布尔可售结果', async () => {
     vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
     vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
+    vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
     vi.resetModules()
     const portalApi = await import('../api/portal-api')
     const room = {
@@ -210,6 +211,7 @@ describe('真实接口模式', () => {
     expect(listUrl.pathname).toBe('/api/v1/public/room-types')
     expect(detailUrl.pathname).toBe('/api/v1/public/room-types/king%201')
     const expectedFilters = {
+      hotelId: 'hotel-test',
       checkinDate: baseQuery.checkinDate,
       checkoutDate: baseQuery.checkoutDate,
       guestCount: String(baseQuery.guestCount),
@@ -220,5 +222,40 @@ describe('真实接口模式', () => {
       pageSize: '20',
     })
     expect(Object.fromEntries(detailUrl.searchParams)).toEqual(expectedFilters)
+  })
+
+  it('详情未指定人数时不发送 guestCount', async () => {
+    vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
+    vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
+    vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
+    vi.resetModules()
+    const portalApi = await import('../api/portal-api')
+    const room = {
+      id: 'single-room',
+      name: '单人房',
+      description: '适合单人入住',
+      bedType: '1 张单人床',
+      capacity: 1,
+      amenities: [],
+      imageUrls: [],
+      nightlyRateCents: 38000,
+      currency: 'CNY',
+      available: true,
+    }
+    const fetchStub = vi.fn().mockResolvedValueOnce(Response.json(room))
+    vi.stubGlobal('fetch', fetchStub)
+
+    const filters = {
+      checkinDate: baseQuery.checkinDate,
+      checkoutDate: baseQuery.checkoutDate,
+    }
+    await expect(portalApi.fetchRoomTypeDetail(room.id, filters)).resolves.toEqual(room)
+
+    const detailUrl = new URL(String(fetchStub.mock.calls[0]?.[0]), 'http://localhost')
+    expect(Object.fromEntries(detailUrl.searchParams)).toEqual({
+      hotelId: 'hotel-test',
+      ...filters,
+    })
+    expect(detailUrl.searchParams.has('guestCount')).toBe(false)
   })
 })

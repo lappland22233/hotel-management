@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { ElButton, ElTag } from 'element-plus'
+import { ElTag } from 'element-plus'
 
 import { canContactHotel, hotelProfile as profile } from '@/features/portal/hotel-profile'
 </script>
@@ -13,9 +13,7 @@ import { canContactHotel, hotelProfile as profile } from '@/features/portal/hote
         <h1 class="home-hero__title">{{ profile.name }}</h1>
         <p v-if="profile.introduction" class="home-hero__intro">{{ profile.introduction }}</p>
         <div class="home-hero__actions">
-          <RouterLink to="/rooms" class="home-hero__primary-action">
-            <ElButton type="primary" size="large">查看房型</ElButton>
-          </RouterLink>
+          <RouterLink to="/rooms" class="button-link button-link--large">查看房型</RouterLink>
         </div>
       </div>
     </section>
@@ -102,14 +100,6 @@ import { canContactHotel, hotelProfile as profile } from '@/features/portal/hote
 
 .home-hero__actions {
   padding-top: var(--space-2);
-}
-
-.home-hero__primary-action {
-  text-decoration: none;
-}
-
-.home-hero__primary-action:hover {
-  text-decoration: none;
 }
 
 .home-section {

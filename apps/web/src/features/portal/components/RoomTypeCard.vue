@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
-import { ElButton, ElTag } from 'element-plus'
+import { ElTag } from 'element-plus'
 
 import { formatCurrency } from '@/shared/money'
 
@@ -95,8 +95,8 @@ const totalText = computed(() => {
       </div>
 
       <div class="room-card__actions">
-        <RouterLink :to="detailTarget">
-          <ElButton type="primary" plain>查看房型详情</ElButton>
+        <RouterLink :to="detailTarget" class="button-link button-link--plain">
+          查看房型详情
         </RouterLink>
       </div>
     </div>

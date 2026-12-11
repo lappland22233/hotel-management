@@ -1,6 +1,15 @@
 import type { HotelProfile } from './api/types'
 
+/** 门户未配置 VITE_HOTEL_ID 时使用的门店，避免回退到“首家启用门店” */
+const DEFAULT_PORTAL_HOTEL_ID = 'hotel-main'
+
+/** 门户绑定的门店 ID：静态资料与公开查询必须指向同一门店 */
+export function portalHotelId(): string {
+  return import.meta.env.VITE_HOTEL_ID?.trim() || DEFAULT_PORTAL_HOTEL_ID
+}
+
 const demoProfile: HotelProfile = {
+  id: DEFAULT_PORTAL_HOTEL_ID,
   name: '云栖酒店',
   tagline: '城市中心 · 步行可达地铁与商业区',
   introduction:
@@ -16,6 +25,7 @@ const demoProfile: HotelProfile = {
 export const hotelProfile: HotelProfile =
   import.meta.env.VITE_PORTAL_DATA_SOURCE === 'api'
     ? {
+        id: portalHotelId(),
         name: import.meta.env.VITE_HOTEL_NAME || '酒店',
         tagline: import.meta.env.VITE_HOTEL_TAGLINE ?? '',
         introduction: import.meta.env.VITE_HOTEL_INTRODUCTION ?? '',

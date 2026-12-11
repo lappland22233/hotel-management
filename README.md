@@ -110,7 +110,7 @@ npm test
 ## 本地联调与交付
 
 - 前端配置以 `apps/web/.env.example` 为模板。联调使用同源 `/api/v1`，Vite 开发代理默认指向 `http://127.0.0.1:3000`。门户可通过 `VITE_PORTAL_DATA_SOURCE=mock` 使用契约一致的模拟数据，联调时设为 `api`。`VITE_*` 会进入浏览器产物，只放公开配置。
-- 同一部署使用相同的 IANA 酒店时区，后端配置 `HOTEL_TIME_ZONE`，前端配置 `VITE_HOTEL_TIME_ZONE`。演示默认使用 `Asia/Shanghai`。门户的酒店简介和联系方式按前端配置填写，真实环境须配置实际联系方式。
+- 同一部署使用相同的 IANA 酒店时区，后端配置 `HOTEL_TIME_ZONE`，前端配置 `VITE_HOTEL_TIME_ZONE`。演示默认使用 `Asia/Shanghai`。门户的酒店简介和联系方式按前端配置填写，真实环境须配置实际联系方式。api 模式还必须配置 `VITE_HOTEL_ID`，并让 `VITE_HOTEL_NAME`、`VITE_HOTEL_EMAIL` 等静态资料与它指向同一门店；省略 `VITE_HOTEL_ID` 时回退 `hotel-main`。
 - 三组从同一 `main` 基线开发。改动接口字段、语义、权限或共享入口前，先与受影响组对齐，在同一变更中更新契约、类型、模拟数据及对应检查。提交说明注明受影响的路由、接口和验证结果。
 - 前端代码就绪后，在 `apps/web` 运行 `npm ci`、`npm run format:check`、`npm run lint`、`npm run type-check`、`npm test` 和 `npm run build`。合入前核对与本次改动相关的页面和接口。
 

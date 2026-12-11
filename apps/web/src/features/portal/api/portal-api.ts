@@ -12,6 +12,7 @@ import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-clien
 import type { PaginatedResult } from '@/shared/api-client'
 import { countNights, isCalendarDate } from '@/shared/hotel-date'
 
+import { hotelProfile } from '../hotel-profile'
 import { mockRoomTypes } from './mock-data'
 import type { RoomType, RoomTypeFilters, RoomTypeQuery } from './types'
 
@@ -126,7 +127,7 @@ export async function fetchRoomTypes(
   const { checkinDate, checkoutDate, guestCount, page = 1, pageSize = 20 } = query
   if (!USE_MOCK) {
     return requestJson<PaginatedResult<RoomType>>('/public/room-types', {
-      query: { checkinDate, checkoutDate, guestCount, page, pageSize },
+      query: { hotelId: hotelProfile.id, checkinDate, checkoutDate, guestCount, page, pageSize },
       signal,
     })
   }
@@ -154,7 +155,7 @@ export async function fetchRoomTypeDetail(
   const { checkinDate, checkoutDate, guestCount } = query
   if (!USE_MOCK) {
     return requestJson<RoomType>(`/public/room-types/${encodeURIComponent(roomTypeId)}`, {
-      query: { checkinDate, checkoutDate, guestCount },
+      query: { hotelId: hotelProfile.id, checkinDate, checkoutDate, guestCount },
       signal,
     })
   }

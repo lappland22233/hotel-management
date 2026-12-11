@@ -4,12 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElPagination } from 'element-plus'
 
 import AsyncSection from '@/shared/AsyncSection.vue'
-import { countNights, hotelToday, isCalendarDate } from '@/shared/hotel-date'
+import { countNights } from '@/shared/hotel-date'
 import RoomSearchForm from '@/features/portal/components/RoomSearchForm.vue'
 import RoomTypeCard from '@/features/portal/components/RoomTypeCard.vue'
 import type { RoomSearchValues } from '@/features/portal/components/RoomSearchForm.vue'
 import { fetchRoomTypes, toApiError } from '@/features/portal/api/portal-api'
-import { addDays } from '@/features/portal/date'
+import { readRoomSearchQuery } from '@/features/portal/query'
 import type { RoomType } from '@/features/portal/api/types'
 
 /**
@@ -20,29 +20,16 @@ import type { RoomType } from '@/features/portal/api/types'
 const route = useRoute()
 const router = useRouter()
 
-function parseGuests(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 2
-}
-
-function parseDate(value: unknown, fallback: string): string {
-  return typeof value === 'string' && isCalendarDate(value) ? value : fallback
-}
-
-const defaultCheckIn = hotelToday()
-const firstCheckin = parseDate(route.query.checkinDate ?? route.query.checkInDate, defaultCheckIn)
+const initialQuery = readRoomSearchQuery(route.query)
 
 const searchValues = ref<RoomSearchValues>({
-  checkinDate: firstCheckin,
-  checkoutDate: parseDate(
-    route.query.checkoutDate ?? route.query.checkOutDate,
-    addDays(firstCheckin, 1),
-  ),
-  guestCount: parseGuests(route.query.guestCount ?? route.query.guests),
+  checkinDate: initialQuery.checkinDate,
+  checkoutDate: initialQuery.checkoutDate,
+  guestCount: initialQuery.guestCount,
 })
 
 const PAGE_SIZE = 20
-const currentPage = ref(1)
+const currentPage = ref(initialQuery.page)
 const total = ref(0)
 const roomTypes = ref<RoomType[]>([])
 const loading = ref(false)
@@ -58,6 +45,7 @@ const detailQuery = computed(() => ({
   checkinDate: searchValues.value.checkinDate,
   checkoutDate: searchValues.value.checkoutDate,
   guestCount: String(searchValues.value.guestCount),
+  ...(currentPage.value > 1 ? { page: String(currentPage.value) } : {}),
 }))
 
 const dateRange = computed(
@@ -111,6 +99,7 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
       return
     }
     if (result.items.length === 0 && result.total > 0 && page > 1) {
+      syncQuery(values, 1)
       return runSearch(values)
     }
     roomTypes.value = result.items
@@ -134,21 +123,22 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
   }
 }
 
-function syncQuery(values: RoomSearchValues): void {
+function syncQuery(values: RoomSearchValues, page: number): void {
   void router.replace({
     name: 'portal-room-list',
     query: {
       checkinDate: values.checkinDate,
       checkoutDate: values.checkoutDate,
       guestCount: String(values.guestCount),
+      ...(page > 1 ? { page: String(page) } : {}),
     },
   })
 }
 
 function handleSearch(values: RoomSearchValues): void {
   searchValues.value = values
-  syncQuery(values)
-  void runSearch(values)
+  void runSearch(values, 1)
+  syncQuery(values, 1)
 }
 
 function handleRetry(): void {
@@ -157,6 +147,7 @@ function handleRetry(): void {
 
 function handlePageChange(page: number): void {
   void runSearch(searchValues.value, page)
+  syncQuery(searchValues.value, page)
 }
 
 watch(
@@ -165,30 +156,25 @@ watch(
     if (route.name !== 'portal-room-list') {
       return
     }
-    const next: RoomSearchValues = {
-      checkinDate: parseDate(
-        query.checkinDate ?? query.checkInDate,
-        searchValues.value.checkinDate,
-      ),
-      checkoutDate: parseDate(
-        query.checkoutDate ?? query.checkOutDate,
-        searchValues.value.checkoutDate,
-      ),
-      guestCount: parseGuests(query.guestCount ?? query.guests),
-    }
+    const next = readRoomSearchQuery(query)
     const unchanged =
+      next.page === currentPage.value &&
       next.checkinDate === searchValues.value.checkinDate &&
       next.checkoutDate === searchValues.value.checkoutDate &&
       next.guestCount === searchValues.value.guestCount
     if (!unchanged) {
-      searchValues.value = next
-      void runSearch(next)
+      searchValues.value = {
+        checkinDate: next.checkinDate,
+        checkoutDate: next.checkoutDate,
+        guestCount: next.guestCount,
+      }
+      void runSearch(searchValues.value, next.page)
     }
   },
 )
 
 onMounted(() => {
-  void runSearch(searchValues.value)
+  void runSearch(searchValues.value, currentPage.value)
 })
 
 onBeforeUnmount(() => {
