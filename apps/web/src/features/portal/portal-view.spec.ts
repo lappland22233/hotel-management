@@ -17,6 +17,7 @@ function stubPortalEnv(): void {
   vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
   vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
   vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
+  vi.stubEnv('VITE_HOTEL_TIME_ZONE', 'Asia/Shanghai')
   vi.stubEnv('VITE_HOTEL_NAME', '联调酒店')
   vi.stubEnv('VITE_HOTEL_EMAIL', 'booking@example.test')
 }

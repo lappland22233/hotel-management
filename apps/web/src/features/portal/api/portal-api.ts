@@ -12,7 +12,7 @@ import { ApiError, ErrorCode, requestJson, toApiError } from '@/shared/api-clien
 import type { PaginatedResult } from '@/shared/api-client'
 import { countNights, isCalendarDate } from '@/shared/hotel-date'
 
-import { hotelProfile } from '../hotel-profile'
+import { hotelProfile, portalConfigError } from '../hotel-profile'
 import { mockRoomTypes } from './mock-data'
 import type { RoomType, RoomTypeFilters, RoomTypeQuery } from './types'
 
@@ -20,6 +20,17 @@ const USE_MOCK = import.meta.env.VITE_PORTAL_DATA_SOURCE !== 'api'
 
 /** 模拟请求耗时，便于演示加载态 */
 const MOCK_DELAY_MS = 300
+
+/** 配置缺失时直接失败，避免用空门店或默认门店发出请求 */
+function assertPortalConfigured(): void {
+  if (portalConfigError !== null) {
+    throw new ApiError({
+      code: ErrorCode.INTERNAL_ERROR,
+      message: portalConfigError,
+      status: 500,
+    })
+  }
+}
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -123,6 +134,7 @@ export async function fetchRoomTypes(
   query: RoomTypeQuery = {},
   signal?: AbortSignal,
 ): Promise<PaginatedResult<RoomType>> {
+  assertPortalConfigured()
   validateQuery(query)
   const { checkinDate, checkoutDate, guestCount, page = 1, pageSize = 20 } = query
   if (!USE_MOCK) {
@@ -151,6 +163,7 @@ export async function fetchRoomTypeDetail(
   query: RoomTypeFilters = {},
   signal?: AbortSignal,
 ): Promise<RoomType> {
+  assertPortalConfigured()
   validateQuery(query)
   const { checkinDate, checkoutDate, guestCount } = query
   if (!USE_MOCK) {

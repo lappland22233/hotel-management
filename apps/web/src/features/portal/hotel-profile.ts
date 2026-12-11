@@ -1,15 +1,47 @@
 import type { HotelProfile } from './api/types'
 
-/** 门户未配置 VITE_HOTEL_ID 时使用的门店，避免回退到“首家启用门店” */
-const DEFAULT_PORTAL_HOTEL_ID = 'hotel-main'
+const DEMO_HOTEL_ID = 'hotel-main'
+const USE_API = import.meta.env.VITE_PORTAL_DATA_SOURCE === 'api'
+const configuredHotelId = import.meta.env.VITE_HOTEL_ID?.trim() || ''
+const configuredTimeZone = import.meta.env.VITE_HOTEL_TIME_ZONE?.trim() || ''
 
-/** 门户绑定的门店 ID：静态资料与公开查询必须指向同一门店 */
+function isValidTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: value }).format(new Date())
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * API 模式下的门户配置错误。
+ * 门店决定查询哪家店的库存，时区决定默认入住日；缺一项都会造成跨店或错日，
+ * 因此不再回退到 hotel-main / Asia/Shanghai，而是阻止查询并显示明确错误。
+ */
+export const portalConfigError: string | null = (() => {
+  if (!USE_API) {
+    return null
+  }
+  if (!configuredHotelId) {
+    return '门户未配置门店 ID（VITE_HOTEL_ID），请联系管理员'
+  }
+  if (!configuredTimeZone) {
+    return '门户未配置门店时区（VITE_HOTEL_TIME_ZONE），请联系管理员'
+  }
+  if (!isValidTimeZone(configuredTimeZone)) {
+    return '门户时区配置无效（VITE_HOTEL_TIME_ZONE），请使用 IANA 时区名称'
+  }
+  return null
+})()
+
+/** 门户绑定的门店 ID；API 模式缺失时由 portalConfigError 拦截 */
 export function portalHotelId(): string {
-  return import.meta.env.VITE_HOTEL_ID?.trim() || DEFAULT_PORTAL_HOTEL_ID
+  return configuredHotelId
 }
 
 const demoProfile: HotelProfile = {
-  id: DEFAULT_PORTAL_HOTEL_ID,
+  id: DEMO_HOTEL_ID,
   name: '云栖酒店',
   tagline: '城市中心 · 步行可达地铁与商业区',
   introduction:
@@ -22,21 +54,20 @@ const demoProfile: HotelProfile = {
   },
 }
 
-export const hotelProfile: HotelProfile =
-  import.meta.env.VITE_PORTAL_DATA_SOURCE === 'api'
-    ? {
-        id: portalHotelId(),
-        name: import.meta.env.VITE_HOTEL_NAME || '酒店',
-        tagline: import.meta.env.VITE_HOTEL_TAGLINE ?? '',
-        introduction: import.meta.env.VITE_HOTEL_INTRODUCTION ?? '',
-        contact: {
-          phone: import.meta.env.VITE_HOTEL_PHONE ?? '',
-          email: import.meta.env.VITE_HOTEL_EMAIL ?? '',
-          address: import.meta.env.VITE_HOTEL_ADDRESS ?? '',
-          serviceHours: import.meta.env.VITE_HOTEL_SERVICE_HOURS ?? '',
-        },
-      }
-    : demoProfile
+export const hotelProfile: HotelProfile = USE_API
+  ? {
+      id: portalHotelId(),
+      name: import.meta.env.VITE_HOTEL_NAME || '酒店',
+      tagline: import.meta.env.VITE_HOTEL_TAGLINE ?? '',
+      introduction: import.meta.env.VITE_HOTEL_INTRODUCTION ?? '',
+      contact: {
+        phone: import.meta.env.VITE_HOTEL_PHONE ?? '',
+        email: import.meta.env.VITE_HOTEL_EMAIL ?? '',
+        address: import.meta.env.VITE_HOTEL_ADDRESS ?? '',
+        serviceHours: import.meta.env.VITE_HOTEL_SERVICE_HOURS ?? '',
+      },
+    }
+  : demoProfile
 
 export const canContactHotel = Boolean(
   hotelProfile.contact.phone || hotelProfile.contact.email || hotelProfile.contact.address,

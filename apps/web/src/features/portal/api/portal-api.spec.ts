@@ -182,6 +182,7 @@ describe('真实接口模式', () => {
     vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
     vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
     vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', 'Asia/Shanghai')
     vi.resetModules()
     const portalApi = await import('../api/portal-api')
     const room = {
@@ -228,6 +229,7 @@ describe('真实接口模式', () => {
     vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'api')
     vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
     vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
+    vi.stubEnv('VITE_HOTEL_TIME_ZONE', 'Asia/Shanghai')
     vi.resetModules()
     const portalApi = await import('../api/portal-api')
     const room = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElPagination } from 'element-plus'
 
 import AsyncSection from '@/shared/AsyncSection.vue'
@@ -75,6 +75,16 @@ const progressText = computed(() => {
 })
 
 let controller: AbortController | null = null
+/** 用户已发起离开列表页的导航；此时不能让越界回退的 replace 取消它 */
+let leavingRoomList = false
+
+onBeforeRouteLeave(() => {
+  leavingRoomList = true
+})
+
+const removeAfterEach = router.afterEach(() => {
+  leavingRoomList = false
+})
 
 async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
   controller?.abort()
@@ -99,6 +109,10 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
       return
     }
     if (result.items.length === 0 && result.total > 0 && page > 1) {
+      // 用户已经点了其它页面时，先让那次导航完成，避免 replace 把它取消
+      if (leavingRoomList) {
+        return
+      }
       syncQuery(values, 1)
       return runSearch(values)
     }
@@ -178,6 +192,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  removeAfterEach()
   controller?.abort()
   controller = null
 })

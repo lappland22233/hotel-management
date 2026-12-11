@@ -40,6 +40,8 @@ watch(
     form.checkinDate = next.checkinDate
     form.checkoutDate = next.checkoutDate
     form.guestCount = next.guestCount
+    // 路由同步过来的值代表一次有效查询，旧日期的校验错误不再适用
+    formRef.value?.clearValidate()
   },
   { deep: true },
 )

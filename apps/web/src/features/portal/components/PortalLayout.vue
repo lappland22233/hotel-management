@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
-import { hotelProfile } from '../hotel-profile'
+import { hotelProfile, portalConfigError } from '../hotel-profile'
 
 /**
  * 门户公开布局：导航、内容区、页脚。
@@ -43,7 +43,10 @@ const isActive = computed(() => (name: string) => route.name === name)
 
     <main class="portal-main">
       <div class="page-container">
-        <RouterView />
+        <p v-if="portalConfigError" class="portal-config-error" role="alert">
+          {{ portalConfigError }}
+        </p>
+        <RouterView v-else />
       </div>
     </main>
 
@@ -119,6 +122,16 @@ const isActive = computed(() => (name: string) => route.name === name)
 .portal-main {
   flex: 1;
   padding: var(--space-6) 0 var(--space-8);
+}
+
+.portal-config-error {
+  padding: var(--space-4);
+  font-size: var(--font-size-body);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-status-maintenance);
+  border-radius: var(--radius-container);
 }
 
 .portal-footer {
