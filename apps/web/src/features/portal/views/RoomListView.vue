@@ -9,7 +9,7 @@ import RoomSearchForm from '@/features/portal/components/RoomSearchForm.vue'
 import RoomTypeCard from '@/features/portal/components/RoomTypeCard.vue'
 import type { RoomSearchValues } from '@/features/portal/components/RoomSearchForm.vue'
 import { fetchRoomTypes, toApiError } from '@/features/portal/api/portal-api'
-import { readRoomSearchQuery } from '@/features/portal/query'
+import { hasRoomSearchFilters, readRoomSearchQuery } from '@/features/portal/query'
 import type { RoomType } from '@/features/portal/api/types'
 
 /**
@@ -79,13 +79,23 @@ let controller: AbortController | null = null
 let leavingRoomList = false
 /** 因导航进行中而暂缓的页码回退；导航失败后补做 */
 let pendingPageFallback: (() => void) | null = null
+/** 触发回退时的列表 URL；用户已改到其它查询时不再执行旧回退 */
+let pendingFallbackPath: string | null = null
 
 function settleNavigation(): void {
   leavingRoomList = false
   const fallback = pendingPageFallback
+  const fallbackPath = pendingFallbackPath
   pendingPageFallback = null
-  // 导航失败或被取消后仍停留在列表页时，继续处理越界回退
-  if (fallback !== null && router.currentRoute.value.name === 'portal-room-list') {
+  pendingFallbackPath = null
+
+  // 导航失败或被取消后仍停留在同一列表查询时，继续处理越界回退；
+  // 用户已经点了「房型」清空筛选时，URL 已变化，旧回退必须丢弃
+  if (
+    fallback !== null &&
+    router.currentRoute.value.name === 'portal-room-list' &&
+    fallbackPath === router.currentRoute.value.fullPath
+  ) {
     fallback()
   }
 }
@@ -102,6 +112,7 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
   const current = new AbortController()
   controller = current
   pendingPageFallback = null
+  pendingFallbackPath = null
 
   currentPage.value = page
   loading.value = true
@@ -128,6 +139,7 @@ async function runSearch(values: RoomSearchValues, page = 1): Promise<void> {
           syncQuery(values, 1)
           void runSearch(values)
         }
+        pendingFallbackPath = route.fullPath
         return
       }
       syncQuery(values, 1)
@@ -188,19 +200,23 @@ watch(
       return
     }
     const next = readRoomSearchQuery(query)
-    const unchanged =
-      next.page === currentPage.value &&
+    const filtersUnchanged =
       next.checkinDate === searchValues.value.checkinDate &&
       next.checkoutDate === searchValues.value.checkoutDate &&
       next.guestCount === searchValues.value.guestCount
-    // 即使查询值没变，也要把 URL 解析结果写回表单：
-    // 用户可能提交了被表单校验拦下的无效值，此时父级 searchValues 仍是旧值
-    searchValues.value = {
-      checkinDate: next.checkinDate,
-      checkoutDate: next.checkoutDate,
-      guestCount: next.guestCount,
+    const pageChanged = next.page !== currentPage.value
+
+    // 只有页码变化时保留表单草稿；URL 清空筛选或筛选变化时才重置表单。
+    // 用户可能提交了被表单校验拦下的无效值，此时父级 searchValues 仍是旧值。
+    if (!filtersUnchanged || !hasRoomSearchFilters(query)) {
+      searchValues.value = {
+        checkinDate: next.checkinDate,
+        checkoutDate: next.checkoutDate,
+        guestCount: next.guestCount,
+      }
     }
-    if (!unchanged) {
+
+    if (!filtersUnchanged || pageChanged) {
       void runSearch(searchValues.value, next.page)
     }
   },
@@ -214,6 +230,7 @@ onBeforeUnmount(() => {
   removeAfterEach()
   removeErrorHandler()
   pendingPageFallback = null
+  pendingFallbackPath = null
   controller?.abort()
   controller = null
 })

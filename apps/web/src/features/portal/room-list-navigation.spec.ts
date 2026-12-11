@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import App from '@/App.vue'
+import { hotelToday } from '@/shared/hotel-date'
 
 import { portalRoutes } from './routes'
 
@@ -132,6 +133,50 @@ it('首页加载失败后，越界列表页继续回退到第 1 页', async () =
     expect(requestedFirstPage).toBe(true)
   } finally {
     removeFailingGuard()
+    wrapper.unmount()
+  }
+})
+
+it('用户清空筛选后不再执行旧页码回退', async () => {
+  stubPortalEnv()
+  const stalePage = deferredResponse()
+  const requests: URL[] = []
+  const fetchStub = vi.fn((input: string) => {
+    const url = new URL(input, 'http://localhost')
+    requests.push(url)
+    if (url.searchParams.get('page') === '3') {
+      return stalePage.promise
+    }
+    return Promise.resolve(Response.json({ items: [room], total: 45, page: 1, pageSize: 20 }))
+  })
+  vi.stubGlobal('fetch', fetchStub)
+
+  const router = createRouter({ history: createMemoryHistory(), routes: portalRoutes })
+  await router.push('/rooms?checkinDate=2027-01-09&checkoutDate=2027-01-10&guestCount=2&page=3')
+  const wrapper = mount(App, { global: { plugins: [router] } })
+  await flushPromises()
+
+  try {
+    const homeNavigation = router.push('/')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    stalePage.resolve(Response.json({ items: [], total: 45, page: 3, pageSize: 20 }))
+
+    // 首页仍在加载时，用户点顶部「房型」清空筛选；旧回退不能把日期和人数写回来
+    await router.push('/rooms')
+    await homeNavigation.catch(() => undefined)
+    await flushPromises()
+
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/rooms')
+      expect(wrapper.text()).toContain('联调大床房')
+    })
+
+    const lastListRequest = requests
+      .filter((url) => url.pathname === '/api/v1/public/room-types')
+      .at(-1)
+    expect(lastListRequest?.searchParams.get('checkinDate')).toBe(hotelToday())
+    expect(lastListRequest?.searchParams.get('guestCount')).toBe('2')
+  } finally {
     wrapper.unmount()
   }
 })

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { ElForm } from 'element-plus'
+import { ElForm, ElPagination } from 'element-plus'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -288,6 +288,45 @@ it('URL 回到默认值时重置表单并清除旧校验错误', async () => {
     await vi.waitFor(() => {
       expect(wrapper.find('.el-form-item__error').exists()).toBe(false)
     })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('翻页时保留未提交的表单草稿', async () => {
+  stubPortalEnv()
+  const requests: URL[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      const url = new URL(input, 'http://localhost')
+      requests.push(url)
+      const page = Number(url.searchParams.get('page') ?? 1)
+      return Promise.resolve(Response.json({ items: [baseRoom], total: 45, page, pageSize: 20 }))
+    }),
+  )
+
+  const { wrapper, open } = await mountPortal()
+
+  try {
+    await open('/rooms?checkinDate=2027-01-09&checkoutDate=2027-01-10&guestCount=2')
+
+    // 用户把人数改成 1 但还没提交
+    const form = wrapper.findComponent(ElForm)
+    const model = form.props('model') as { guestCount: number }
+    model.guestCount = 1
+
+    wrapper.findComponent(ElPagination).vm.$emit('update:current-page', 2)
+    await flushPromises()
+
+    // 翻页只应改变页码，表单草稿保持 1 人
+    expect((form.props('model') as { guestCount: number }).guestCount).toBe(1)
+
+    const lastListRequest = requests
+      .filter((url) => url.pathname === '/api/v1/public/room-types')
+      .at(-1)
+    expect(lastListRequest?.searchParams.get('page')).toBe('2')
+    expect(lastListRequest?.searchParams.get('guestCount')).toBe('2')
   } finally {
     wrapper.unmount()
   }

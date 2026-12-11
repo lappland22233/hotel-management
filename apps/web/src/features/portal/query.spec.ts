@@ -5,6 +5,7 @@ import { hotelToday } from '@/shared/hotel-date'
 import { addDays } from './date'
 import {
   DEFAULT_GUEST_COUNT,
+  hasRoomSearchFilters,
   parseCalendarDate,
   parseGuestCount,
   parsePage,
@@ -108,5 +109,17 @@ describe('parseCalendarDate', () => {
     expect(parseCalendarDate('2027-02-28', '2027-01-01')).toBe('2027-02-28')
     expect(parseCalendarDate('2027-02-29', '2027-01-01')).toBe('2027-01-01')
     expect(parseCalendarDate(undefined, '2027-01-01')).toBe('2027-01-01')
+  })
+})
+
+describe('hasRoomSearchFilters', () => {
+  it('只认日期和人数，页码不算筛选', () => {
+    expect(hasRoomSearchFilters({ page: '2' })).toBe(false)
+    expect(hasRoomSearchFilters({ checkinDate: '2027-01-09', checkoutDate: '2027-01-10' })).toBe(
+      true,
+    )
+    expect(hasRoomSearchFilters({ guests: '2' })).toBe(true)
+    expect(hasRoomSearchFilters({ guestCount: ['2'] })).toBe(true)
+    expect(hasRoomSearchFilters({ checkinDate: '   ' })).toBe(false)
   })
 })

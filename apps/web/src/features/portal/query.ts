@@ -72,3 +72,20 @@ export function readRoomSearchQuery(query: Record<string, unknown>): RoomSearchQ
     page: parsePage(query.page),
   }
 }
+
+/** URL 是否显式包含日期或人数筛选（页码不算），用于区分“只翻页”和“清空筛选” */
+export function hasRoomSearchFilters(query: Record<string, unknown>): boolean {
+  return [
+    query.checkinDate,
+    query.checkInDate,
+    query.checkoutDate,
+    query.checkOutDate,
+    query.guestCount,
+    query.guests,
+  ].some((value) => {
+    if (Array.isArray(value)) {
+      return value.some((item) => typeof item === 'string' && item.trim() !== '')
+    }
+    return typeof value === 'string' && value.trim() !== ''
+  })
+}
