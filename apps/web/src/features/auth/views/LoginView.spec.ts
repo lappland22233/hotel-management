@@ -83,6 +83,54 @@ afterEach(() => {
   resetSession()
 })
 
+describe('登录页彩蛋', () => {
+  it('匹配完整组合时只加载游戏，返回后清空凭据并保留登录入口', async () => {
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+    const requests = vi.mocked(fetch).mock.calls.length
+    await wrapper.get('input[autocomplete="username"]').setValue('0d00')
+    await wrapper.get('input[autocomplete="current-password"]').setValue('0721')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('button').text()).toContain('返回登录')
+    expect(fetch).toHaveBeenCalledTimes(requests)
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(useSession().status).toBe('unknown')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('input[autocomplete="username"]').element.value).toBe('')
+    expect(
+      wrapper.get<HTMLInputElement>('input[autocomplete="current-password"]').element.value,
+    ).toBe('')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['0D00', '0721'],
+    ['0d00', '721'],
+    ['0d00', '0721 '],
+    ['0d00 ', '0721'],
+  ])('近似组合 %s / %s 仍由服务端校验', async (name, password) => {
+    const wrapper = mount(LoginView, { global: globalOptions })
+    await flushPromises()
+    const request = vi.fn(async () =>
+      jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: CREDENTIALS_MESSAGE }, 401),
+    )
+    vi.stubGlobal('fetch', request)
+    await wrapper.get('input[autocomplete="username"]').setValue(name)
+    await wrapper.get('input[autocomplete="current-password"]').setValue(password)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain(CREDENTIALS_MESSAGE)
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(mocks.replace).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
 describe('describeLoginError', () => {
   it('网络层失败给出「无法连接服务」并提示确认后端', () => {
     expect(

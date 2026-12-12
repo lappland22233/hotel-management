@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f7fa" />
+    <title>像素小屋 · Little Days</title>
+    <link rel="icon" href="house.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header id="top"></header>
+    <main id="app">
+      <p style="font: 16px/1.7 sans-serif; text-align: center; padding: 12vh 9vw">
+        像素小屋正在准备中…<br />如果画面一直停在这里，请先保存到本地，再用浏览器打开游戏。
+      </p>
+    </main>
+    <dialog id="modal"></dialog>
+    <div id="toast" role="status"></div>
+    <input hidden id="pack" type="file" accept=".zip,.png,.jpg,.jpeg,.webp" multiple />
+    <input hidden id="savein" type="file" accept=".json" />
+    <script src="engine.js"></script>
+    <script src="items.js"></script>
+    <script src="sprites.js"></script>
+    <script src="audio.js"></script>
+    <script src="import.js"></script>
+    <script src="scene.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

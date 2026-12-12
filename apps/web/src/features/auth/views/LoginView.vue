@@ -35,7 +35,10 @@ import {
 import type { FormInstance, FormRules } from 'element-plus'
 
 import { toApiError } from '@/shared/api-client'
-import LoginIllustration from '@/shared/illustrations/LoginIllustration.vue'
+import StaffAccess from '../components/StaffAccess.vue'
+import PasswordInput from '../components/PasswordInput.vue'
+import LittleDays from '../components/LittleDays.vue'
+import { opensLittleDays } from '../little-days/entry'
 import type { LoginReason } from '@/router/guard'
 import { fetchPublicHotels } from '../api/public-hotels'
 import type { PublicHotel } from '../api/types'
@@ -57,6 +60,8 @@ const formRef = ref<FormInstance>()
 const username = ref('')
 const password = ref('')
 const submitting = ref(false)
+const playing = ref(false)
+const accountInput = ref<InstanceType<typeof ElInput>>()
 const errorMessage = ref<string | null>(null)
 /** 429 剩余等待秒数，倒计时结束后允许再次提交 */
 const retryAfter = ref<number | null>(null)
@@ -151,7 +156,7 @@ const restoreNotice = computed(() =>
 )
 
 const rules: FormRules = {
-  username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
+  username: [{ required: true, whitespace: true, message: '请输入账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
 }
 
@@ -213,25 +218,40 @@ function stopCountdown(): void {
 
 onBeforeUnmount(stopCountdown)
 
+async function returnToLogin() {
+  playing.value = false
+  await nextTick()
+  accountInput.value?.focus()
+}
+
+// 当前员工认证接口仅支持账号密码，其他入口不得生成模拟会话。
+function explainProvider(provider: string) {
+  ElMessage.info(`${provider}登录暂未接入，请使用员工账号和密码登录。`)
+}
+
 async function submit(): Promise<void> {
-  if (submitting.value || (retryAfter.value ?? 0) > 0) {
+  if (playing.value || submitting.value || (retryAfter.value ?? 0) > 0) {
     return
   }
   const form = formRef.value
   if (!form) {
     return
   }
-  const valid = await form.validate().catch(() => false)
-  if (!valid) {
-    return
-  }
-
   submitting.value = true
   errorMessage.value = null
   hotelFieldError.value = null
-  stopCountdown()
-  retryAfter.value = null
   try {
+    const valid = await form.validate().catch(() => false)
+    if (!valid) return
+
+    // 仅打开本地游戏，不发起认证、不写会话，也不处理后台回跳。
+    if (opensLittleDays(username.value, password.value)) {
+      username.value = ''
+      password.value = ''
+      playing.value = true
+      return
+    }
+
     // 门店列表尚未加载或加载失败时为空串：不发 `hotelId`，由服务端按唯一账号处理
     await login(username.value.trim(), password.value, hotelId.value.trim() || undefined)
     ElMessage.success('登录成功')
@@ -301,171 +321,131 @@ async function clearReasonFromUrl(): Promise<void> {
 </script>
 
 <template>
-  <main class="login-page">
-    <section class="surface-card login-card" aria-labelledby="login-title">
-      <header class="login-card__header">
-        <LoginIllustration
-          class="login-card__illustration"
-          aria-hidden="true"
-          label="前台接待台插画"
+  <LittleDays v-if="playing" @close="returnToLogin" />
+  <StaffAccess
+    v-else
+    title="员工登录"
+    title-id="login-title"
+    :hint="
+      showHotelSelect
+        ? '使用员工账号登录。仅在多家门店有同名账号时需要选择门店。'
+        : '请使用酒店分配的员工账号和密码登录。'
+    "
+  >
+    <ElAlert
+      v-if="restoreFailed"
+      class="login-card__alert login-card__restore"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="restoreNotice"
+    >
+      <ElButton
+        class="login-card__retry"
+        size="small"
+        type="primary"
+        plain
+        :loading="restoring"
+        @click="retryRestore"
+      >
+        重试读取会话
+      </ElButton>
+    </ElAlert>
+
+    <ElAlert
+      v-if="errorMessage"
+      class="login-card__alert login-card__submit-error"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="errorMessage"
+    />
+
+    <ElForm
+      ref="formRef"
+      class="login-form"
+      :model="{ username, password, hotelId }"
+      :rules="rules"
+      label-position="top"
+      hide-required-asterisk
+      @submit.prevent="submit"
+    >
+      <ElFormItem label="员工账号" prop="username">
+        <ElInput
+          ref="accountInput"
+          v-model="username"
+          autocomplete="username"
+          placeholder="请输入员工账号"
+          :disabled="submitting"
         />
-        <h1 id="login-title">员工登录</h1>
-        <p class="login-card__hint">请使用酒店分配的员工账号登录管理后台</p>
-      </header>
+      </ElFormItem>
 
-      <ElAlert
-        v-if="restoreFailed"
-        class="login-card__alert login-card__restore"
-        type="warning"
-        :closable="false"
-        show-icon
-        :title="restoreNotice"
+      <ElFormItem label="密码" prop="password">
+        <PasswordInput
+          v-model="password"
+          autocomplete="current-password"
+          placeholder="请输入密码"
+          :disabled="submitting"
+        />
+      </ElFormItem>
+
+      <!-- 多家门店才需要选择；出现门店字段错误时也渲染，保证提示可见 -->
+      <ElFormItem
+        v-if="showHotelSelect || hotelFieldError !== null"
+        label="门店"
+        prop="hotelId"
+        :error="hotelFieldError ?? undefined"
       >
-        <ElButton
-          class="login-card__retry"
-          size="small"
-          type="primary"
-          plain
-          :loading="restoring"
-          @click="retryRestore"
+        <!-- 选择是可选而非必填：唯一账号无需选择也能登录，选了就随请求生效 -->
+        <ElSelect
+          ref="hotelSelectRef"
+          v-model="hotelId"
+          class="login-form__hotel"
+          aria-label="门店"
+          placeholder="请选择门店"
+          :disabled="submitting"
+          @change="onHotelChange"
         >
-          重试读取会话
-        </ElButton>
-      </ElAlert>
+          <ElOption
+            v-for="hotel in hotels"
+            :key="hotel.id"
+            :label="hotelLabel(hotel)"
+            :value="hotel.id"
+          />
+        </ElSelect>
+      </ElFormItem>
 
-      <ElAlert
-        v-if="errorMessage"
-        class="login-card__alert login-card__submit-error"
-        type="error"
-        :closable="false"
-        show-icon
-        :title="errorMessage"
-      />
-
-      <ElForm
-        ref="formRef"
-        class="login-form"
-        :model="{ username, password, hotelId }"
-        :rules="rules"
-        label-position="top"
-        @submit.prevent="submit"
+      <ElButton
+        class="login-form__submit"
+        type="primary"
+        native-type="submit"
+        :loading="submitting"
+        :disabled="submitting || retryAfter !== null"
       >
-        <ElFormItem label="账号" prop="username">
-          <ElInput
-            v-model="username"
-            autocomplete="username"
-            placeholder="请输入员工账号"
-            :disabled="submitting"
-            @keyup.enter="submit"
-          />
-        </ElFormItem>
+        登录
+      </ElButton>
+    </ElForm>
 
-        <ElFormItem label="密码" prop="password">
-          <ElInput
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入密码"
-            show-password
-            :disabled="submitting"
-            @keyup.enter="submit"
-          />
-        </ElFormItem>
-
-        <!-- 多家门店才需要选择；出现门店字段错误时也渲染，保证提示可见 -->
-        <ElFormItem
-          v-if="showHotelSelect || hotelFieldError !== null"
-          label="门店"
-          prop="hotelId"
-          :error="hotelFieldError ?? undefined"
-        >
-          <!-- 选择是可选而非必填：唯一账号无需选择也能登录，选了就随请求生效 -->
-          <ElSelect
-            ref="hotelSelectRef"
-            v-model="hotelId"
-            class="login-form__hotel"
-            aria-label="门店"
-            placeholder="请选择门店"
-            :disabled="submitting"
-            @change="onHotelChange"
-          >
-            <ElOption
-              v-for="hotel in hotels"
-              :key="hotel.id"
-              :label="hotelLabel(hotel)"
-              :value="hotel.id"
-            />
-          </ElSelect>
-        </ElFormItem>
-
-        <ElButton
-          class="login-form__submit"
-          type="primary"
-          native-type="submit"
-          :loading="submitting"
-          :disabled="submitting || retryAfter !== null"
-        >
-          登录
-        </ElButton>
-      </ElForm>
-
-      <!-- 公开入口：注册（需邀请码）与找回密码，均可在未登录时访问 -->
-      <nav class="login-card__links" aria-label="登录相关入口">
-        <a href="/forgot-password">忘记密码</a>
-        <a href="/register">使用邀请码注册</a>
-      </nav>
+    <section class="providers" aria-label="其他方式">
+      <p>其他方式</p>
+      <button type="button" class="phone" @click="explainProvider('手机号验证码')">
+        <span><img src="../assets/phone.svg" alt="" /></span>手机号验证码登录
+      </button>
+      <button type="button" @click="explainProvider('Google')">
+        <img src="../assets/google.svg" alt="" />Google 登录
+      </button>
+      <button type="button" @click="explainProvider('Apple ID')">
+        <img src="../assets/apple.svg" alt="" />Apple ID 登录
+      </button>
     </section>
-  </main>
+    <template #links>
+      <a href="/forgot-password">忘记密码</a>
+      <a href="/register">使用邀请码注册</a>
+    </template>
+  </StaffAccess>
 </template>
 
 <style scoped>
-.login-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: var(--space-6) var(--space-4);
-  background-color: var(--color-page-bg);
-}
-
-.login-card {
-  width: 100%;
-  max-width: 400px;
-  padding: var(--space-8) var(--space-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.login-card__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  text-align: center;
-}
-
-.login-card__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-.login-card__illustration {
-  max-width: 160px;
-  margin-bottom: var(--space-1);
-}
-
-.login-card__links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-3);
-  font-size: var(--font-size-body-sm);
-}
-
-.login-card__links a {
-  color: var(--color-brand);
-}
-
 .login-card__alert {
   margin: 0;
 }
@@ -474,18 +454,68 @@ async function clearReasonFromUrl(): Promise<void> {
   margin-top: var(--space-2);
 }
 
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.login-form__submit {
-  width: 100%;
-  margin-top: var(--space-2);
-}
-
 .login-form__hotel {
   width: 100%;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.providers p,
+.phone {
+  grid-column: 1 / -1;
+}
+
+.providers p {
+  display: flex;
+  color: var(--el-text-color-regular);
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: 10px;
+}
+
+.providers p::before,
+.providers p::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.providers button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px;
+  font: inherit;
+  font-weight: 500;
+  border-radius: var(--radius-container);
+  border: 1px solid var(--el-border-color);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.phone span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+.providers button:hover {
+  border-color: var(--color-brand);
+  background: var(--el-color-primary-light-9);
+}
+
+@media (max-width: 360px) {
+  .providers {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
