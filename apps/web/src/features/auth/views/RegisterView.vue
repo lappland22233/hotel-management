@@ -13,7 +13,9 @@ import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'eleme
 import type { FormInstance, FormRules } from 'element-plus'
 
 import { describeSubmitFailure } from '@/shared/form-errors'
-import AuthCard from '../components/AuthCard.vue'
+import StaffAccess from '../components/StaffAccess.vue'
+import PasswordInput from '../components/PasswordInput.vue'
+import { opensLittleDays } from '../little-days/entry'
 import { register } from '../session'
 
 const router = useRouter()
@@ -40,9 +42,9 @@ const form = reactive<FormState>({
 })
 
 const rules: FormRules = {
-  inviteCode: [{ required: true, message: '请输入邀请码', trigger: 'blur' }],
-  username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
-  displayName: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  inviteCode: [{ required: true, whitespace: true, message: '请输入邀请码', trigger: 'blur' }],
+  username: [{ required: true, whitespace: true, message: '请输入账号', trigger: 'blur' }],
+  displayName: [{ required: true, whitespace: true, message: '请输入姓名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
   confirmPassword: [
     { required: true, message: '请再次输入密码', trigger: 'blur' },
@@ -63,15 +65,16 @@ async function submit(): Promise<void> {
   if (submitting.value) {
     return
   }
-  const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) {
-    return
-  }
-
   submitting.value = true
   errorMessage.value = null
   fieldErrors.value = {}
   try {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
+    if (opensLittleDays(form.username.trim(), form.password)) {
+      fieldErrors.value = { password: '该账号与密码组合不可用，请更换密码' }
+      return
+    }
     const user = await register({
       inviteCode: form.inviteCode.trim(),
       username: form.username.trim(),
@@ -91,9 +94,9 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <AuthCard
+  <StaffAccess
     title="注册员工账号"
-    hint="请输入门店经理或运维管理员发放的邀请码完成注册"
+    hint="请输入门店经理或运维管理员发放的一次性邀请码。"
     title-id="register-title"
   >
     <ElAlert
@@ -111,6 +114,7 @@ async function submit(): Promise<void> {
       :model="form"
       :rules="rules"
       label-position="top"
+      hide-required-asterisk
       @submit.prevent="submit"
     >
       <ElFormItem label="邀请码" prop="inviteCode" :error="fieldErrors.inviteCode">
@@ -141,25 +145,21 @@ async function submit(): Promise<void> {
       </ElFormItem>
 
       <ElFormItem label="密码" prop="password" :error="fieldErrors.password">
-        <ElInput
+        <PasswordInput
           v-model="form.password"
-          type="password"
           autocomplete="new-password"
           placeholder="请输入密码"
-          show-password
           :disabled="submitting"
         />
       </ElFormItem>
 
       <ElFormItem label="确认密码" prop="confirmPassword" :error="fieldErrors.confirmPassword">
-        <ElInput
+        <PasswordInput
           v-model="form.confirmPassword"
-          type="password"
+          label="确认密码"
           autocomplete="new-password"
           placeholder="请再次输入密码"
-          show-password
           :disabled="submitting"
-          @keyup.enter="submit"
         />
       </ElFormItem>
 
@@ -175,25 +175,14 @@ async function submit(): Promise<void> {
     </ElForm>
 
     <template #links>
-      <a href="/login">已有账号？返回登录</a>
+      <span>已有账号？<a href="/login">返回登录</a></span>
       <a href="/forgot-password">忘记密码</a>
     </template>
-  </AuthCard>
+  </StaffAccess>
 </template>
 
 <style scoped>
 .auth-alert {
   margin: 0;
-}
-
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.auth-form__submit {
-  width: 100%;
-  margin-top: var(--space-2);
 }
 </style>

@@ -115,6 +115,27 @@ describe('RegisterView', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('不能将游戏入口注册成员工凭据，保留邀请码以便换密码', async () => {
+    const request = vi.fn()
+    vi.stubGlobal('fetch', request)
+    const wrapper = mount(RegisterView, { global })
+    await fill(wrapper, {
+      inviteCode: 'INV-1',
+      username: '0d00',
+      displayName: '王新人',
+      password: '0721',
+      confirm: '0721',
+    })
+    await submit(wrapper)
+    expect(wrapper.text()).toContain('请更换密码')
+    expect(wrapper.get<HTMLInputElement>('input[autocomplete="one-time-code"]').element.value).toBe(
+      'INV-1',
+    )
+    expect(request).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('注册成功后写入会话并跳转 /admin', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(SESSION_BODY, 201))
     vi.stubGlobal('fetch', fetchMock)
