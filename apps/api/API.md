@@ -85,7 +85,7 @@ interface PublicRoomType {
 - 占用按**实际状态**计算：`reserved` 用计划日期区间；`checked_in` 从**实际入住当天**（提前入住时即今天）持续占用，计划离店日已过的在住记录同样占住当晚（等同于实际占用到退房为止）。因此「一间逾期未退 + 一间维修」「提前入住 + 当天待售」的房型在对应日期都没有可售量，查询、房态看板与下单都必须一致拒绝。判断「今天」用该门店的 `Hotel.timeZone`，不是部署时区。
 - `amenities`、`imageUrls` 始终是字符串数组，允许空数组。首张图片可作为封面。公开响应只包含上述字段，房号、剩余房量、住客及员工资料属于内部数据。
 - `nightlyRateCents` 和 `currency` 均位于房型对象顶层。「每晚」由字段语义确定。前端可按所选房晚估算总价，所选入住区间只是估算区间。首版没有价格有效期、分日价格或锁价接口。
-- 酒店简介和联系方式由门户静态配置。首版公开 API 范围为上述两个房型查询。
+- 酒店简介和联系方式由门户静态配置。公开查询还包括 `GET /public/hotels`：默认只返回启用门店；`?includeDisabled=true` 时包含停用门店，供登录页选择账号归属。该接口只暴露 `id`、`name`、`enabled`。
 
 示例请求为 `GET /api/v1/public/room-types?checkinDate=2027-01-08&checkoutDate=2027-01-10&guestCount=2&page=1&pageSize=20`。
 
