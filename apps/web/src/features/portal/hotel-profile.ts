@@ -44,10 +44,10 @@ export function portalHotelId(): string {
 
 const demoProfile: HotelProfile = {
   id: DEMO_HOTEL_ID,
-  name: '云栖酒店',
+  name: '伊德菲尔特酒店',
   tagline: '城市中心 · 步行可达地铁与商业区',
   introduction:
-    '云栖酒店位于城市中心商务区，步行 5 分钟可达地铁站与主要商业街区。酒店提供多种房型，从舒适大床房到行政套房，满足商务出行与家庭度假需求。所有客房配备独立卫浴、免费无线网络与24 小时前台服务。',
+    '伊德菲尔特酒店位于城市中心商务区，步行 5 分钟可达地铁站与主要商业街区。酒店提供多种房型，从舒适大床房到行政套房，满足商务出行与家庭度假需求。所有客房配备独立卫浴、免费无线网络与24 小时前台服务。',
   contact: {
     phone: '400-800-1234',
     email: 'reservation@yunqi-hotel.example',
