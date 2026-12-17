@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
-import { ElTag } from 'element-plus'
 
 import { formatCurrency } from '@/shared/money'
 
@@ -41,7 +40,7 @@ const totalText = computed(() => {
 </script>
 
 <template>
-  <article class="room-card surface-card">
+  <article class="room-card">
     <RouterLink class="room-card__media" :to="detailTarget">
       <img
         v-if="roomType.imageUrls[0]"
@@ -50,6 +49,13 @@ const totalText = computed(() => {
         loading="lazy"
       />
       <span v-else class="room-card__placeholder">暂无图片</span>
+      <span
+        v-if="roomType.available !== undefined"
+        class="room-card__status"
+        :class="roomType.available ? 'is-available' : 'is-soldout'"
+      >
+        {{ roomType.available ? '可售' : '无房' }}
+      </span>
     </RouterLink>
 
     <div class="room-card__body">
@@ -57,14 +63,6 @@ const totalText = computed(() => {
         <h3 class="room-card__title">
           <RouterLink :to="detailTarget">{{ roomType.name }}</RouterLink>
         </h3>
-        <ElTag
-          v-if="roomType.available !== undefined"
-          :type="roomType.available ? 'success' : 'danger'"
-          effect="light"
-          size="small"
-        >
-          {{ roomType.available ? '可售' : '无房' }}
-        </ElTag>
       </div>
 
       <p class="room-card__summary">{{ roomType.description }}</p>
@@ -80,7 +78,7 @@ const totalText = computed(() => {
         </div>
       </dl>
 
-      <ul class="room-card__amenities" aria-label="设施">
+      <ul v-if="roomType.amenities.length" class="room-card__amenities" aria-label="设施">
         <li v-for="amenity in roomType.amenities.slice(0, 4)" :key="amenity">{{ amenity }}</li>
       </ul>
 
@@ -95,8 +93,9 @@ const totalText = computed(() => {
       </div>
 
       <div class="room-card__actions">
-        <RouterLink :to="detailTarget" class="button-link button-link--plain">
+        <RouterLink :to="detailTarget" class="room-card__link">
           查看房型详情
+          <span aria-hidden="true">→</span>
         </RouterLink>
       </div>
     </div>
@@ -107,18 +106,40 @@ const totalText = computed(() => {
 .room-card {
   display: flex;
   flex-direction: column;
+  height: 100%;
   overflow: hidden;
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
+  box-shadow: 0 8px 24px rgb(36 25 30 / 5%);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.room-card:hover {
+  border-color: var(--portal-line-strong);
+  box-shadow: 0 16px 36px rgb(36 25 30 / 12%);
+  transform: translateY(-2px);
 }
 
 .room-card__media {
+  position: relative;
   display: block;
-  background-color: var(--color-page-bg);
+  overflow: hidden;
+  background-color: #efe1c9;
 }
 
 .room-card__media img {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.room-card:hover .room-card__media img {
+  transform: scale(1.03);
 }
 
 .room-card__placeholder {
@@ -127,58 +148,94 @@ const totalText = computed(() => {
   justify-content: center;
   width: 100%;
   aspect-ratio: 16 / 10;
+  font-family: var(--portal-serif);
   font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
-  background-color: var(--color-page-bg);
+  color: var(--portal-muted);
+  background:
+    repeating-linear-gradient(45deg, rgb(205 181 147 / 18%) 0 12px, transparent 12px 24px), #f3e7d4;
+}
+
+.room-card__status {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  box-shadow: 0 4px 12px rgb(36 25 30 / 15%);
+}
+
+.room-card__status.is-available {
+  color: #1f4a35;
+  background-color: #edf5ef;
+  border-color: #b9d3c2;
+}
+
+.room-card__status.is-soldout {
+  color: #7c3a32;
+  background-color: #fbeeeb;
+  border-color: #e2bdb5;
 }
 
 .room-card__body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
 }
 
-.room-card__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .room-card__title {
-  font-size: 18px;
+  font-family: var(--portal-serif);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
 }
 
 .room-card__title a {
-  color: var(--color-text);
+  color: var(--portal-ink);
+  text-decoration: none;
 }
 
 .room-card__title a:hover {
-  color: var(--color-brand);
+  color: var(--portal-green);
+  text-decoration: none;
 }
 
 .room-card__summary {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--portal-muted);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .room-card__facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+  padding: var(--space-3);
   margin: 0;
+  background-color: #f8f0e2;
+  border-radius: var(--portal-radius-sm);
 }
 
 .room-card__fact dt {
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: 11px;
+  color: var(--portal-gold);
+  letter-spacing: 0.1em;
 }
 
 .room-card__fact dd {
-  margin: 0;
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--portal-ink);
 }
 
 .room-card__amenities {
@@ -191,61 +248,75 @@ const totalText = computed(() => {
 }
 
 .room-card__amenities li {
-  padding: var(--space-1) var(--space-2);
+  padding: 2px 9px;
   font-size: 12px;
-  color: var(--color-text-muted);
-  background-color: var(--color-page-bg);
-  border-radius: var(--radius-container);
+  color: var(--portal-ink-soft);
+  background-color: #f5eddf;
+  border: 1px solid var(--portal-line);
+  border-radius: 999px;
 }
 
 .room-card__price {
   padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  margin-top: auto;
+  border-top: 1px dashed var(--portal-line);
 }
 
 .room-card__price-main {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .room-card__price-amount {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text);
+  font-family: var(--portal-serif);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--portal-ink);
 }
 
 .room-card__price-unit {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 12px;
+  color: var(--portal-muted);
 }
 
 .room-card__price-note {
+  margin-top: var(--space-1);
   font-size: 12px;
-  color: var(--color-text-muted);
+  color: var(--portal-muted);
 }
 
 .room-card__actions {
   display: flex;
 }
 
-@media (min-width: 768px) {
-  .room-card {
-    flex-direction: row;
-  }
+.room-card__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 42px;
+  padding: 0 var(--space-4);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--portal-ink);
+  letter-spacing: 0.04em;
+  background-color: transparent;
+  border: 1px solid var(--portal-line-strong);
+  border-radius: 999px;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
 
-  .room-card__media {
-    flex: 0 0 320px;
-  }
-
-  .room-card__media img,
-  .room-card__placeholder {
-    height: 100%;
-    aspect-ratio: auto;
-  }
-
-  .room-card__body {
-    flex: 1;
-  }
+.room-card__link:hover {
+  color: #fbf3e4;
+  background-color: var(--portal-green);
+  border-color: var(--portal-green);
+  text-decoration: none;
 }
 </style>

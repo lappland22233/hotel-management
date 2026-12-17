@@ -353,3 +353,42 @@ it('首页导航提供员工登录入口', async () => {
     wrapper.unmount()
   }
 })
+
+it('首页查询表单提交后进入房型列表并携带日期与人数', async () => {
+  stubPortalEnv()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+    ),
+  )
+
+  const { router, wrapper } = await mountPortal()
+
+  try {
+    const form = wrapper.findComponent(ElForm)
+    const model = form.props('model') as {
+      checkinDate: string
+      checkoutDate: string
+      guestCount: number
+    }
+    model.checkinDate = '2027-01-09'
+    model.checkoutDate = '2027-01-11'
+    model.guestCount = 3
+    await form.vm.$nextTick()
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('portal-room-list')
+    })
+
+    expect(router.currentRoute.value.query).toMatchObject({
+      checkinDate: '2027-01-09',
+      checkoutDate: '2027-01-11',
+      guestCount: '3',
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
