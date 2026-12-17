@@ -206,7 +206,7 @@ function handleReset(): void {
 .room-search :deep(.el-select__wrapper) {
   min-height: 44px;
   padding: 0 var(--space-3);
-  background-color: #fffdf8;
+  background-color: #ffffff;
   border-radius: var(--portal-radius-sm);
   box-shadow: 0 0 0 1px #d9c9b2 inset;
   transition:
