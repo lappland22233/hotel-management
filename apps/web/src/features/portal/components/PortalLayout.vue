@@ -76,8 +76,8 @@ const isActive = computed(() => (name: string) => route.name === name)
   --portal-ink: #24191e;
   --portal-ink-soft: #4a3a36;
   --portal-muted: #7a6a5f;
-  --portal-paper: #f7efe2;
-  --portal-surface: #fffdf8;
+  --portal-paper: #ffffff;
+  --portal-surface: #ffffff;
   --portal-line: #e4d6c0;
   --portal-line-strong: #cdb593;
   --portal-gold: #a87833;
@@ -111,9 +111,6 @@ const isActive = computed(() => (name: string) => route.name === name)
   min-height: 100vh;
   color: var(--portal-ink);
   background-color: var(--portal-paper);
-  background-image:
-    radial-gradient(circle at 12% 8%, rgb(221 180 130 / 18%), transparent 42%),
-    radial-gradient(circle at 88% 0%, rgb(47 74 60 / 10%), transparent 38%);
   font-family:
     system-ui,
     -apple-system,
@@ -128,7 +125,7 @@ const isActive = computed(() => (name: string) => route.name === name)
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: rgb(251 246 236 / 92%);
+  background-color: rgb(255 255 255 / 92%);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--portal-line);
 }
@@ -357,7 +354,7 @@ const isActive = computed(() => (name: string) => route.name === name)
 }
 
 .portal-date-popper .el-picker-panel {
-  background-color: #fffdf8;
+  background-color: #ffffff;
   border-radius: 12px;
   color: #4a3a36;
 }
@@ -392,7 +389,7 @@ const isActive = computed(() => (name: string) => route.name === name)
 }
 
 .portal-date-popper .el-picker-panel__footer {
-  background-color: #fffdf8;
+  background-color: #ffffff;
   border-top-color: #e6dac6;
 }
 </style>
