@@ -37,6 +37,7 @@ const isActive = computed(() => (name: string) => route.name === name)
           >
             {{ item.label }}
           </RouterLink>
+          <a class="portal-nav__link portal-nav__login" href="/login">员工登录</a>
         </nav>
       </div>
     </header>
@@ -117,6 +118,16 @@ const isActive = computed(() => (name: string) => route.name === name)
   color: var(--color-brand);
   font-weight: 600;
   border-bottom-color: var(--color-brand);
+}
+
+.portal-nav__login {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+
+.portal-nav__login:hover {
+  border-color: var(--color-brand);
 }
 
 .portal-main {
