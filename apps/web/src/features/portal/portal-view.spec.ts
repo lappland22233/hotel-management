@@ -331,3 +331,25 @@ it('翻页时保留未提交的表单草稿', async () => {
     wrapper.unmount()
   }
 })
+
+it('首页导航提供员工登录入口', async () => {
+  stubPortalEnv()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+    ),
+  )
+
+  const { wrapper } = await mountPortal()
+
+  try {
+    const loginLink = wrapper.find('.portal-nav__login')
+    expect(loginLink.exists()).toBe(true)
+    expect(loginLink.element.tagName).toBe('A')
+    expect(loginLink.text()).toBe('员工登录')
+    expect(loginLink.attributes('href')).toBe('/login')
+  } finally {
+    wrapper.unmount()
+  }
+})
