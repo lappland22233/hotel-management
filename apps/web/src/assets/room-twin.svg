@@ -1,16 +1,121 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="豪华双床房">
   <defs>
-    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f0fdf4" />
-      <stop offset="1" stop-color="#dcfce7" />
+    <linearGradient id="twin-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6ebd9" />
+      <stop offset="1" stop-color="#e9d8bd" />
     </linearGradient>
+    <linearGradient id="twin-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b98e62" />
+      <stop offset="1" stop-color="#9c6f47" />
+    </linearGradient>
+    <linearGradient id="twin-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3342" />
+      <stop offset="0.6" stop-color="#63505a" />
+      <stop offset="1" stop-color="#d9a074" />
+    </linearGradient>
+    <radialGradient id="twin-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd98f" stop-opacity="0.85" />
+      <stop offset="1" stop-color="#ffd98f" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect width="800" height="500" fill="url(#bg2)" />
-  <rect x="50" y="250" width="330" height="150" rx="12" fill="#ffffff" />
-  <rect x="420" y="250" width="330" height="150" rx="12" fill="#ffffff" />
-  <rect x="50" y="212" width="330" height="46" rx="10" fill="#16a34a" opacity="0.8" />
-  <rect x="420" y="212" width="330" height="46" rx="10" fill="#16a34a" opacity="0.8" />
-  <rect x="80" y="182" width="150" height="44" rx="10" fill="#ffffff" />
-  <rect x="450" y="182" width="150" height="44" rx="10" fill="#ffffff" />
-  <rect x="0" y="400" width="800" height="100" fill="#16a34a" opacity="0.1" />
+
+  <!-- 墙面与细纹 -->
+  <rect width="800" height="500" fill="url(#twin-wall)" />
+  <g stroke="#e2ceac" stroke-width="2" opacity="0.6">
+    <path d="M80 0v328M160 0v328M240 0v328M320 0v328M400 0v328M480 0v328M560 0v328M640 0v328M720 0v328" />
+  </g>
+
+  <!-- 墙裙与腰线 -->
+  <rect y="330" width="800" height="100" fill="#7c3a32" />
+  <rect y="326" width="800" height="6" fill="#c49a5f" />
+  <rect y="344" width="800" height="3" fill="#652d27" />
+  <g stroke="#91463c" stroke-width="3" opacity="0.75">
+    <path d="M40 344v66M120 344v66M200 344v66M280 344v66M360 344v66M440 344v66M520 344v66M600 344v66M680 344v66M760 344v66" />
+  </g>
+
+  <!-- 地板 -->
+  <rect y="430" width="800" height="70" fill="url(#twin-floor)" />
+  <g stroke="#855c3a" stroke-width="2" opacity="0.6">
+    <path d="M0 454h800M0 478h800M150 430v24M380 430v24M610 430v24M760 430v24M90 454v24M300 454v24M540 454v24" />
+  </g>
+
+  <!-- 中央拱窗 -->
+  <g>
+    <path d="M336 296V128a64 64 0 0 1 128 0v168Z" fill="#8a6242" />
+    <path d="M346 290V130a54 54 0 0 1 108 0v160Z" fill="url(#twin-sky)" />
+    <circle cx="410" cy="124" r="14" fill="#f9e3b4" opacity="0.9" />
+    <g fill="#f7e6c4">
+      <circle cx="372" cy="100" r="2.2" />
+      <circle cx="444" cy="88" r="2" />
+      <circle cx="456" cy="150" r="1.8" />
+    </g>
+    <path d="M346 240l38-28 28 22 22-16 20 14v58H346Z" fill="#1f2a26" opacity="0.85" />
+    <path d="M400 96v194M346 196h108" stroke="#8a6242" stroke-width="5" />
+    <rect x="328" y="288" width="144" height="12" rx="3" fill="#a67a50" />
+    <path d="M320 72h24v224c-12-26-18-70-18-112 0-42-6-78-6-112Z" fill="#b08a5c" />
+    <path d="M480 72h-24v224c12-26 18-70 18-112 0-42 6-78 6-112Z" fill="#b08a5c" />
+    <path d="M328 80v204M472 80v204" stroke="#c49a5f" stroke-width="2" opacity="0.55" />
+  </g>
+
+  <!-- 墙上装饰画 -->
+  <g>
+    <rect x="86" y="94" width="112" height="86" rx="4" fill="#8a6242" />
+    <rect x="94" y="102" width="96" height="70" fill="#efe0c6" />
+    <path d="M104 160l26-24 18 14 20-20 16 16v16h-80Z" fill="#33503f" opacity="0.8" />
+    <circle cx="160" cy="118" r="8" fill="#d9a85f" />
+    <rect x="602" y="94" width="112" height="86" rx="4" fill="#8a6242" />
+    <rect x="610" y="102" width="96" height="70" fill="#efe0c6" />
+    <path d="M620 160l24-26 22 16 18-18 18 14v14h-82Z" fill="#7c3a32" opacity="0.75" />
+    <circle cx="634" cy="118" r="8" fill="#d9a85f" />
+  </g>
+
+  <!-- 两张单人床 -->
+  <g>
+    <!-- 左床 -->
+    <rect x="68" y="212" width="248" height="118" rx="14" fill="#2f4739" stroke="#c49a5f" stroke-width="4" />
+    <path d="M92 330v-96M292 330v-96" stroke="#243a2f" stroke-width="3" opacity="0.8" />
+    <rect x="54" y="322" width="276" height="28" rx="8" fill="#6d4a35" />
+    <rect x="64" y="304" width="256" height="68" rx="12" fill="#fbf5e8" />
+    <path d="M64 340h256v18a12 12 0 0 1-12 12H76a12 12 0 0 1-12-12Z" fill="#fffdf6" />
+    <rect x="54" y="356" width="276" height="14" rx="6" fill="#33503f" />
+    <path d="M66 363h252" stroke="#d9b27a" stroke-width="2" opacity="0.8" />
+    <rect x="82" y="270" width="164" height="48" rx="16" fill="#fffaf0" stroke="#e6d8c0" stroke-width="3" />
+    <path d="M104 286h120" stroke="#eadfc9" stroke-width="3" />
+    <rect x="80" y="390" width="16" height="20" rx="4" fill="#4f3525" />
+    <rect x="290" y="390" width="16" height="20" rx="4" fill="#4f3525" />
+
+    <!-- 右床 -->
+    <rect x="404" y="212" width="248" height="118" rx="14" fill="#2f4739" stroke="#c49a5f" stroke-width="4" />
+    <path d="M428 330v-96M628 330v-96" stroke="#243a2f" stroke-width="3" opacity="0.8" />
+    <rect x="390" y="322" width="276" height="28" rx="8" fill="#6d4a35" />
+    <rect x="400" y="304" width="256" height="68" rx="12" fill="#fbf5e8" />
+    <path d="M400 340h256v18a12 12 0 0 1-12 12H412a12 12 0 0 1-12-12Z" fill="#fffdf6" />
+    <rect x="390" y="356" width="276" height="14" rx="6" fill="#7c3a32" />
+    <path d="M402 363h252" stroke="#d9b27a" stroke-width="2" opacity="0.8" />
+    <rect x="418" y="270" width="164" height="48" rx="16" fill="#fffaf0" stroke="#e6d8c0" stroke-width="3" />
+    <path d="M440 286h120" stroke="#eadfc9" stroke-width="3" />
+    <rect x="416" y="390" width="16" height="20" rx="4" fill="#4f3525" />
+    <rect x="626" y="390" width="16" height="20" rx="4" fill="#4f3525" />
+  </g>
+
+  <!-- 床头柜与台灯（两床之间） -->
+  <g>
+    <circle cx="360" cy="238" r="72" fill="url(#twin-glow)" />
+    <rect x="324" y="300" width="72" height="92" rx="6" fill="#6d4a35" />
+    <rect x="332" y="308" width="56" height="26" rx="3" fill="#7d5840" />
+    <circle cx="360" cy="321" r="3" fill="#d9b27a" />
+    <rect x="332" y="340" width="56" height="26" rx="3" fill="#7d5840" />
+    <circle cx="360" cy="353" r="3" fill="#d9b27a" />
+    <!-- 台灯 -->
+    <path d="M354 300h12v-34h-12z" fill="#c49a5f" />
+    <path d="M334 266h52l-10-36h-32Z" fill="#f2d9ac" stroke="#c49a5f" stroke-width="3" />
+    <path d="M348 230h24" stroke="#b8873f" stroke-width="4" stroke-linecap="round" />
+  </g>
+
+  <!-- 地毯 -->
+  <g>
+    <ellipse cx="400" cy="446" rx="286" ry="28" fill="#2f4739" />
+    <ellipse cx="400" cy="446" rx="262" ry="21" fill="none" stroke="#d9b27a" stroke-width="3" opacity="0.8" />
+    <ellipse cx="400" cy="446" rx="212" ry="13" fill="#3a5746" />
+  </g>
 </svg>

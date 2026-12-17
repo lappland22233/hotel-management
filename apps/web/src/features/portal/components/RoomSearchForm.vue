@@ -108,7 +108,7 @@ function handleReset(): void {
 <template>
   <ElForm
     ref="formRef"
-    class="room-search surface-card"
+    class="room-search"
     :model="form"
     :rules="rules"
     label-position="top"
@@ -123,6 +123,7 @@ function handleReset(): void {
           placeholder="选择入住日"
           :disabled-date="disabledDate"
           :clearable="false"
+          popper-class="portal-date-popper"
           class="room-search__control"
           @change="handleCheckInChange"
         />
@@ -136,6 +137,7 @@ function handleReset(): void {
           placeholder="选择离店日"
           :disabled-date="disabledDate"
           :clearable="false"
+          popper-class="portal-date-popper"
           class="room-search__control"
         />
       </ElFormItem>
@@ -153,7 +155,9 @@ function handleReset(): void {
 
     <div class="room-search__actions">
       <p class="room-search__nights">
-        <template v-if="nights > 0">共 {{ nights }} 晚</template>
+        <template v-if="nights > 0">
+          共 <strong>{{ nights }}</strong> 晚
+        </template>
         <template v-else>离店日必须晚于入住日</template>
       </p>
       <div class="room-search__buttons">
@@ -169,7 +173,11 @@ function handleReset(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
+  box-shadow: 0 10px 30px rgb(36 25 30 / 6%);
 }
 
 .room-search__fields {
@@ -181,15 +189,94 @@ function handleReset(): void {
   width: 100%;
 }
 
+.room-search :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.room-search :deep(.el-form-item__label) {
+  height: auto;
+  margin-bottom: var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--portal-ink-soft);
+  letter-spacing: 0.1em;
+}
+
+.room-search :deep(.el-input__wrapper),
+.room-search :deep(.el-select__wrapper) {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  background-color: #fffdf8;
+  border-radius: var(--portal-radius-sm);
+  box-shadow: 0 0 0 1px #d9c9b2 inset;
+  transition:
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.room-search :deep(.el-input__wrapper:hover),
+.room-search :deep(.el-select__wrapper:hover) {
+  box-shadow: 0 0 0 1px #b8873f inset;
+}
+
+.room-search :deep(.el-input__wrapper.is-focus),
+.room-search :deep(.el-select__wrapper.is-focused) {
+  box-shadow:
+    0 0 0 1px var(--portal-green) inset,
+    0 0 0 3px rgb(47 74 60 / 12%);
+}
+
+.room-search :deep(.el-input-number) {
+  width: 100%;
+}
+
+/* 步进按钮绝对定位在两侧，保留足够内边距避免遮住数值 */
+.room-search :deep(.el-input-number .el-input__wrapper) {
+  padding-right: 44px;
+  padding-left: 44px;
+}
+
+.room-search :deep(.el-input-number .el-input__inner) {
+  text-align: center;
+}
+
+.room-search :deep(.el-button) {
+  min-height: 42px;
+  padding: 0 22px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  border-radius: 999px;
+}
+
+.room-search :deep(.el-button:not(.el-button--primary)) {
+  color: var(--portal-ink-soft);
+  background-color: transparent;
+  border-color: var(--portal-line-strong);
+}
+
+.room-search :deep(.el-button:not(.el-button--primary):hover) {
+  color: var(--portal-green);
+  background-color: #f3efe4;
+  border-color: var(--portal-green);
+}
+
 .room-search__actions {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--portal-line);
 }
 
 .room-search__nights {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  color: var(--portal-muted);
+}
+
+.room-search__nights strong {
+  font-family: var(--portal-serif);
+  font-size: 18px;
+  color: var(--portal-ink);
 }
 
 .room-search__buttons {
@@ -199,8 +286,13 @@ function handleReset(): void {
 }
 
 @media (min-width: 768px) {
+  .room-search {
+    padding: var(--space-6);
+  }
+
   .room-search__fields {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
   }
 
   .room-search__actions {

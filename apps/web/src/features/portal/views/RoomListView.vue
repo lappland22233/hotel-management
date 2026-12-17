@@ -239,6 +239,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="room-list-view">
     <header class="room-list-view__header">
+      <p class="room-list-view__eyebrow">客房</p>
       <h1>房型</h1>
       <p class="room-list-view__desc">按入住日、离店日和人数查询可售房型。</p>
     </header>
@@ -251,11 +252,13 @@ onBeforeUnmount(() => {
     />
 
     <p v-if="progressText" class="room-list-view__progress" role="status" aria-live="polite">
+      <span class="room-list-view__progress-dot" aria-hidden="true"></span>
       {{ progressText }}
     </p>
 
     <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="handleRetry">
       <div v-if="noMatchingRoomType" class="room-list-view__empty">
+        <span class="room-list-view__empty-ornament" aria-hidden="true">✦</span>
         <p class="room-list-view__empty-title">无匹配房型</p>
         <p class="room-list-view__empty-desc">
           当前筛选条件下没有满足人数要求的房型，请调整入住人数或日期后重试。
@@ -284,14 +287,15 @@ onBeforeUnmount(() => {
             />
           </li>
         </ul>
-        <ElPagination
-          v-if="total > PAGE_SIZE"
-          :current-page="currentPage"
-          :page-size="PAGE_SIZE"
-          :total="total"
-          layout="prev, pager, next"
-          @update:current-page="handlePageChange"
-        />
+        <div v-if="total > PAGE_SIZE" class="room-list-view__pagination">
+          <ElPagination
+            :current-page="currentPage"
+            :page-size="PAGE_SIZE"
+            :total="total"
+            layout="prev, pager, next"
+            @update:current-page="handlePageChange"
+          />
+        </div>
       </template>
     </AsyncSection>
   </div>
@@ -307,49 +311,88 @@ onBeforeUnmount(() => {
 .room-list-view__header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  padding: var(--space-2) 0 var(--space-2);
+}
+
+.room-list-view__eyebrow {
+  font-size: 12px;
+  color: var(--portal-gold);
+  letter-spacing: 0.18em;
+}
+
+.room-list-view__header h1 {
+  font-family: var(--portal-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--portal-ink);
+  letter-spacing: 0.04em;
 }
 
 .room-list-view__desc {
   font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  color: var(--portal-muted);
 }
 
 .room-list-view__progress {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--portal-ink-soft);
+  background-color: #f3ead9;
+  border: 1px solid var(--portal-line);
+  border-radius: 999px;
+}
+
+.room-list-view__progress-dot {
+  width: 6px;
+  height: 6px;
+  background-color: var(--portal-gold);
+  border-radius: 50%;
 }
 
 .room-list-view__list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
+.room-list-view__list > li {
+  display: flex;
+}
+
+.room-list-view__list > li > * {
+  width: 100%;
+}
+
 .room-list-view__soldout {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   padding: var(--space-4);
   margin-bottom: var(--space-4);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-status-cleaning);
-  border-radius: var(--radius-container);
+  background-color: #fbf0ed;
+  border: 1px solid #e6c6be;
+  border-left: 4px solid var(--portal-wine);
+  border-radius: var(--portal-radius-sm);
 }
 
 .room-list-view__soldout-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--color-text);
+  font-family: var(--portal-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--portal-wine);
 }
 
 .room-list-view__soldout-desc {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  color: var(--portal-ink-soft);
 }
 
 .room-list-view__empty {
@@ -359,22 +402,88 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
   padding: var(--space-8) var(--space-4);
   text-align: center;
+  background-color: var(--portal-surface);
+  border: 1px dashed var(--portal-line-strong);
+  border-radius: var(--portal-radius);
+}
+
+.room-list-view__empty-ornament {
+  font-size: 20px;
+  line-height: 1;
+  color: var(--portal-gold);
 }
 
 .room-list-view__empty-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--color-text);
+  font-family: var(--portal-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--portal-ink);
 }
 
 .room-list-view__empty-desc {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
   max-width: 36em;
+  font-size: var(--font-size-body-sm);
+  color: var(--portal-muted);
 }
 
 .room-list-view__empty-hint {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  color: var(--portal-muted);
+}
+
+.room-list-view__pagination {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-4);
+}
+
+.room-list-view :deep(.async-section__state) {
+  padding: var(--space-8) var(--space-4);
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
+}
+
+.room-list-view :deep(.async-section__spinner) {
+  border-color: var(--portal-line);
+  border-top-color: var(--portal-green);
+}
+
+.room-list-view :deep(.el-pagination) {
+  --el-pagination-bg-color: transparent;
+  --el-pagination-button-color: var(--portal-ink-soft);
+  gap: var(--space-1);
+}
+
+.room-list-view :deep(.el-pagination button),
+.room-list-view :deep(.el-pager li) {
+  min-width: 34px;
+  height: 34px;
+  line-height: 34px;
+  font-weight: 500;
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: 999px;
+}
+
+.room-list-view :deep(.el-pager li.is-active) {
+  color: #fffaf0;
+  background-color: var(--portal-green);
+  border-color: var(--portal-green);
+}
+
+@media (min-width: 768px) {
+  .room-list-view {
+    gap: var(--space-6);
+  }
+
+  .room-list-view__header h1 {
+    font-size: 32px;
+  }
+
+  .room-list-view__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
 }
 </style>

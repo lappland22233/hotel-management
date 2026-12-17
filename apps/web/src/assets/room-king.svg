@@ -1,16 +1,139 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="高级大床房">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#eef2fc" />
-      <stop offset="1" stop-color="#d9e1f8" />
+    <linearGradient id="king-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7ecd8" />
+      <stop offset="1" stop-color="#ecdcc2" />
     </linearGradient>
+    <linearGradient id="king-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bd9367" />
+      <stop offset="1" stop-color="#a0724a" />
+    </linearGradient>
+    <linearGradient id="king-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3342" />
+      <stop offset="0.55" stop-color="#5f4b52" />
+      <stop offset="1" stop-color="#dba071" />
+    </linearGradient>
+    <linearGradient id="king-blanket" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#33503f" />
+      <stop offset="1" stop-color="#253c2f" />
+    </linearGradient>
+    <radialGradient id="king-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd98f" stop-opacity="0.8" />
+      <stop offset="1" stop-color="#ffd98f" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect width="800" height="500" fill="url(#bg)" />
-  <rect x="60" y="250" width="680" height="150" rx="12" fill="#ffffff" />
-  <rect x="60" y="210" width="680" height="50" rx="10" fill="#1d4ed8" opacity="0.85" />
-  <rect x="90" y="180" width="170" height="50" rx="10" fill="#ffffff" />
-  <rect x="540" y="180" width="170" height="50" rx="10" fill="#ffffff" />
-  <rect x="300" y="330" width="200" height="70" rx="8" fill="#eef2fc" />
-  <circle cx="660" cy="110" r="42" fill="#ffffff" opacity="0.7" />
-  <rect x="0" y="400" width="800" height="100" fill="#1d4ed8" opacity="0.12" />
+
+  <!-- 墙面与墙纸细纹 -->
+  <rect width="800" height="500" fill="url(#king-wall)" />
+  <g stroke="#e2cdac" stroke-width="2" opacity="0.55">
+    <path d="M60 0v330M140 0v330M220 0v330M300 0v330M380 0v330M460 0v330M540 0v330M620 0v330M700 0v330M780 0v330" />
+  </g>
+
+  <!-- 墨绿墙裙与黄铜腰线 -->
+  <rect y="322" width="800" height="106" fill="#2f4739" />
+  <rect y="318" width="800" height="6" fill="#c49a5f" />
+  <rect y="336" width="800" height="3" fill="#22352a" />
+  <g stroke="#3d5a49" stroke-width="3" opacity="0.7">
+    <path d="M40 336v66M120 336v66M200 336v66M280 336v66M360 336v66M440 336v66M520 336v66M600 336v66M680 336v66M760 336v66" />
+  </g>
+
+  <!-- 木地板 -->
+  <rect y="428" width="800" height="72" fill="url(#king-floor)" />
+  <g stroke="#8b6240" stroke-width="2" opacity="0.6">
+    <path d="M0 452h800M0 478h800M130 428v24M360 428v24M590 428v24M720 428v24M80 452v26M280 452v26M500 452v26M700 452v26" />
+  </g>
+
+  <!-- 左侧拱窗 -->
+  <g>
+    <path d="M78 300V118a62 62 0 0 1 124 0v182Z" fill="#8a6242" />
+    <path d="M88 294V120a52 52 0 0 1 104 0v174Z" fill="url(#king-sky)" />
+    <circle cx="152" cy="118" r="15" fill="#f9e3b4" opacity="0.9" />
+    <g fill="#f7e6c4">
+      <circle cx="112" cy="96" r="2.4" />
+      <circle cx="134" cy="72" r="1.8" />
+      <circle cx="176" cy="104" r="2" />
+      <circle cx="120" cy="146" r="1.6" />
+    </g>
+    <path d="M88 238l36-30 26 22 24-18 18 14v68H88Z" fill="#1f2a26" opacity="0.85" />
+    <path d="M140 80v214M88 190h104" stroke="#8a6242" stroke-width="5" />
+    <rect x="70" y="292" width="140" height="12" rx="3" fill="#a67a50" />
+    <!-- 窗帘 -->
+    <path d="M62 64h26v236c-14-28-20-76-20-120 0-44-6-80-6-116Z" fill="#7c3a32" />
+    <path d="M218 64h-26v236c14-28 20-76 20-120 0-44 6-80 6-116Z" fill="#7c3a32" />
+    <path d="M70 74v214M216 74v214" stroke="#c49a5f" stroke-width="2" opacity="0.6" />
+  </g>
+
+  <!-- 床头上方装饰线 -->
+  <rect x="286" y="72" width="356" height="10" rx="5" fill="#d8bfa0" opacity="0.8" />
+  <rect x="250" y="98" width="428" height="14" fill="none" stroke="#c49a5f" stroke-width="3" opacity="0.75" />
+
+  <!-- 大床 -->
+  <g>
+    <!-- 拱形软包床头板 -->
+    <path d="M276 336V196a128 128 0 0 1 256 0v140Z" fill="#2f4739" stroke="#c49a5f" stroke-width="5" />
+    <path d="M304 334V198a100 100 0 0 1 200 0v136Z" fill="#3a5746" />
+    <g fill="#d9b27a">
+      <circle cx="286" cy="204" r="4" />
+      <circle cx="286" cy="242" r="4" />
+      <circle cx="286" cy="280" r="4" />
+      <circle cx="522" cy="204" r="4" />
+      <circle cx="522" cy="242" r="4" />
+      <circle cx="522" cy="280" r="4" />
+    </g>
+    <g stroke="#2c4537" stroke-width="3" opacity="0.9">
+      <path d="M336 214v120M378 188v146M420 180v154M462 188v146M504 214v120" />
+    </g>
+    <!-- 床架与床垫 -->
+    <rect x="242" y="318" width="388" height="32" rx="8" fill="#6d4a35" />
+    <rect x="252" y="300" width="368" height="76" rx="14" fill="#fbf5e8" />
+    <!-- 被子 -->
+    <path d="M252 336h368v26a14 14 0 0 1-14 14H266a14 14 0 0 1-14-14Z" fill="#fffdf6" />
+    <path d="M252 356h368v6H252Z" fill="#e8dcc6" />
+    <!-- 床尾巾 -->
+    <path d="M330 322h198v58H330z" fill="url(#king-blanket)" />
+    <path d="M338 338h182M338 366h182" stroke="#d9b27a" stroke-width="2.5" opacity="0.85" />
+    <!-- 枕头 -->
+    <rect x="274" y="270" width="150" height="56" rx="18" fill="#fffaf0" stroke="#e6d8c0" stroke-width="3" />
+    <rect x="448" y="270" width="150" height="56" rx="18" fill="#fffaf0" stroke="#e6d8c0" stroke-width="3" />
+    <path d="M298 288h102M472 288h102" stroke="#eadfc9" stroke-width="3" />
+    <!-- 床脚 -->
+    <rect x="262" y="390" width="18" height="20" rx="4" fill="#4f3525" />
+    <rect x="592" y="390" width="18" height="20" rx="4" fill="#4f3525" />
+  </g>
+
+  <!-- 左侧窗下矮柜 -->
+  <g>
+    <rect x="82" y="336" width="118" height="68" rx="6" fill="#6d4a35" />
+    <rect x="92" y="346" width="44" height="46" rx="3" fill="#7d5840" />
+    <rect x="146" y="346" width="44" height="46" rx="3" fill="#7d5840" />
+    <circle cx="130" cy="370" r="3" fill="#d9b27a" />
+    <circle cx="151" cy="370" r="3" fill="#d9b27a" />
+    <rect x="76" y="328" width="130" height="10" rx="4" fill="#8a6242" />
+  </g>
+
+  <!-- 右侧床头柜与台灯 -->
+  <g>
+    <circle cx="714" cy="252" r="64" fill="url(#king-glow)" />
+    <rect x="662" y="316" width="104" height="8" rx="3" fill="#8a6242" />
+    <rect x="670" y="322" width="88" height="72" rx="6" fill="#6d4a35" />
+    <rect x="680" y="336" width="68" height="20" rx="3" fill="#7d5840" />
+    <rect x="680" y="362" width="68" height="22" rx="3" fill="#7d5840" />
+    <circle cx="714" cy="346" r="3" fill="#d9b27a" />
+    <circle cx="714" cy="373" r="3" fill="#d9b27a" />
+    <!-- 台灯 -->
+    <path d="M706 316h16v-44h-16z" fill="#c49a5f" />
+    <path d="M684 272h60l-12-42h-36Z" fill="#f2d9ac" stroke="#c49a5f" stroke-width="3" />
+    <path d="M700 230h28" stroke="#b8873f" stroke-width="5" stroke-linecap="round" />
+  </g>
+
+  <!-- 地毯 -->
+  <g>
+    <ellipse cx="470" cy="438" rx="236" ry="30" fill="#7c3a32" />
+    <ellipse cx="470" cy="438" rx="214" ry="23" fill="none" stroke="#d9b27a" stroke-width="3" opacity="0.85" />
+    <ellipse cx="470" cy="438" rx="176" ry="15" fill="#8c4a3f" />
+  </g>
+
+  <!-- 壁灯装饰光点 -->
+  <circle cx="250" cy="196" r="4" fill="#e7c88f" />
+  <circle cx="558" cy="196" r="4" fill="#e7c88f" />
 </svg>

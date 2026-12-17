@@ -1,17 +1,137 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="行政套房">
   <defs>
-    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#faf5ff" />
-      <stop offset="1" stop-color="#ede9fe" />
+    <linearGradient id="suite-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f4438" />
+      <stop offset="1" stop-color="#243528" />
+    </linearGradient>
+    <linearGradient id="suite-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a97f55" />
+      <stop offset="1" stop-color="#8c6542" />
+    </linearGradient>
+    <linearGradient id="suite-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232c3c" />
+      <stop offset="0.55" stop-color="#574754" />
+      <stop offset="1" stop-color="#e0a875" />
+    </linearGradient>
+    <radialGradient id="suite-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe0a0" stop-opacity="0.9" />
+      <stop offset="1" stop-color="#ffe0a0" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="suite-rug" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8b3f34" />
+      <stop offset="1" stop-color="#6f2f27" />
     </linearGradient>
   </defs>
-  <rect width="800" height="500" fill="url(#bg3)" />
-  <rect x="40" y="240" width="720" height="160" rx="14" fill="#ffffff" />
-  <rect x="40" y="198" width="720" height="54" rx="12" fill="#7c3aed" opacity="0.82" />
-  <rect x="90" y="164" width="200" height="52" rx="12" fill="#ffffff" />
-  <rect x="510" y="164" width="200" height="52" rx="12" fill="#ffffff" />
-  <rect x="330" y="320" width="140" height="80" rx="10" fill="#f5f3ff" />
-  <rect x="70" y="70" width="120" height="90" rx="8" fill="#ffffff" opacity="0.75" />
-  <rect x="610" y="70" width="120" height="90" rx="8" fill="#ffffff" opacity="0.75" />
-  <rect x="0" y="400" width="800" height="100" fill="#7c3aed" opacity="0.1" />
+
+  <!-- 墨绿墙面与金色装饰线 -->
+  <rect width="800" height="500" fill="url(#suite-wall)" />
+  <rect x="0" y="306" width="800" height="5" fill="#c49a5f" opacity="0.85" />
+  <g stroke="#3b5545" stroke-width="2" opacity="0.75">
+    <path d="M50 0v306M130 0v306M210 0v306M290 0v306M370 0v306M450 0v306M530 0v306M610 0v306M690 0v306M770 0v306" />
+  </g>
+  <!-- 墙板线框 -->
+  <rect x="48" y="66" width="190" height="200" fill="none" stroke="#c49a5f" stroke-width="3" opacity="0.4" />
+  <rect x="562" y="66" width="190" height="200" fill="none" stroke="#c49a5f" stroke-width="3" opacity="0.4" />
+
+  <!-- 地板 -->
+  <rect y="420" width="800" height="80" fill="url(#suite-floor)" />
+  <g stroke="#775436" stroke-width="2" opacity="0.6">
+    <path d="M0 446h800M0 474h800M170 420v26M420 420v26M650 420v26M110 446v28M330 446v28M560 446v28M730 446v28" />
+  </g>
+
+  <!-- 中央落地拱窗 -->
+  <g>
+    <path d="M246 420V160a124 124 0 0 1 248 0v260Z" fill="#8a6242" />
+    <path d="M258 414V162a112 112 0 0 1 224 0v252Z" fill="url(#suite-sky)" />
+    <circle cx="392" cy="152" r="17" fill="#f9e3b4" opacity="0.92" />
+    <g fill="#f7e6c4">
+      <circle cx="316" cy="132" r="2.6" />
+      <circle cx="350" cy="96" r="2" />
+      <circle cx="436" cy="116" r="2.4" />
+      <circle cx="452" cy="176" r="1.8" />
+    </g>
+    <!-- 远山与城市剪影 -->
+    <path d="M258 330l44-40 34 28 32-22 34 26 28-16 20 14v94H258Z" fill="#1c2822" opacity="0.88" />
+    <g fill="#f2c98a" opacity="0.85">
+      <rect x="308" y="336" width="8" height="10" />
+      <rect x="326" y="352" width="8" height="10" />
+      <rect x="392" y="340" width="8" height="10" />
+      <rect x="430" y="356" width="8" height="10" />
+      <rect x="444" y="336" width="8" height="10" />
+    </g>
+    <path d="M370 50v364M258 234h224" stroke="#8a6242" stroke-width="6" />
+    <path d="M370 50v364M258 234h224" stroke="#b8873f" stroke-width="2" opacity="0.5" />
+    <rect x="232" y="412" width="276" height="12" rx="4" fill="#a67a50" />
+    <!-- 落地窗帘 -->
+    <path d="M214 58h44v356c-22-38-32-104-32-174 0-66-12-122-12-182Z" fill="#7c3a32" />
+    <path d="M486 58h-44v356c22-38 32-104 32-174 0-66 12-122 12-182Z" fill="#7c3a32" />
+    <path d="M228 70v330M472 70v330" stroke="#c49a5f" stroke-width="2" opacity="0.6" />
+    <rect x="204" y="52" width="64" height="10" rx="4" fill="#c49a5f" />
+    <rect x="432" y="52" width="64" height="10" rx="4" fill="#c49a5f" />
+  </g>
+
+  <!-- 水晶吊灯 -->
+  <g>
+    <circle cx="400" cy="70" r="78" fill="url(#suite-glow)" />
+    <path d="M400 0v40" stroke="#c49a5f" stroke-width="4" />
+    <path d="M352 70h96l-14-34h-68Z" fill="#f2d9ac" stroke="#c49a5f" stroke-width="3" />
+    <g fill="#ffe9bd">
+      <path d="M362 74l-6 18 6 8 6-8Z" />
+      <path d="M384 74l-6 22 6 8 6-8Z" />
+      <path d="M406 74l-6 22 6 8 6-8Z" />
+      <path d="M428 74l-6 18 6 8 6-8Z" />
+    </g>
+    <circle cx="356" cy="66" r="4" fill="#fff4d6" />
+    <circle cx="400" cy="66" r="4" fill="#fff4d6" />
+    <circle cx="444" cy="66" r="4" fill="#fff4d6" />
+  </g>
+
+  <!-- 左侧会客沙发与茶几 -->
+  <g>
+    <!-- 沙发 -->
+    <rect x="64" y="330" width="176" height="86" rx="14" fill="#8e3f34" />
+    <rect x="54" y="300" width="26" height="116" rx="10" fill="#7c3a32" />
+    <rect x="224" y="300" width="26" height="116" rx="10" fill="#7c3a32" />
+    <rect x="78" y="322" width="148" height="42" rx="12" fill="#a04c40" />
+    <rect x="90" y="292" width="58" height="44" rx="10" fill="#e6c79a" />
+    <rect x="156" y="292" width="58" height="44" rx="10" fill="#e6c79a" />
+    <rect x="64" y="410" width="12" height="16" rx="3" fill="#4f3525" />
+    <rect x="228" y="410" width="12" height="16" rx="3" fill="#4f3525" />
+    <!-- 茶几 -->
+    <rect x="118" y="412" width="110" height="10" rx="4" fill="#6d4a35" />
+    <rect x="130" y="422" width="8" height="26" rx="3" fill="#5d3e2c" />
+    <rect x="208" y="422" width="8" height="26" rx="3" fill="#5d3e2c" />
+    <!-- 茶几上的茶杯 -->
+    <rect x="158" y="398" width="18" height="14" rx="4" fill="#fffaf0" stroke="#c49a5f" stroke-width="2" />
+    <path d="M176 402h6a4 4 0 0 1 0 8h-6" fill="none" stroke="#c49a5f" stroke-width="2" />
+  </g>
+
+  <!-- 右侧书桌与台灯 -->
+  <g>
+    <circle cx="672" cy="252" r="70" fill="url(#suite-glow)" />
+    <rect x="576" y="336" width="168" height="12" rx="4" fill="#6d4a35" />
+    <rect x="588" y="348" width="12" height="86" rx="3" fill="#5d3e2c" />
+    <rect x="720" y="348" width="12" height="86" rx="3" fill="#5d3e2c" />
+    <rect x="628" y="352" width="92" height="54" rx="5" fill="#7d5840" />
+    <rect x="638" y="362" width="72" height="16" rx="3" fill="#8c654a" />
+    <circle cx="674" cy="370" r="3" fill="#d9b27a" />
+    <rect x="638" y="382" width="72" height="16" rx="3" fill="#8c654a" />
+    <circle cx="674" cy="390" r="3" fill="#d9b27a" />
+    <!-- 台灯 -->
+    <path d="M666 336h16v-46h-16z" fill="#c49a5f" />
+    <path d="M640 290h64l-14-44h-36Z" fill="#f2d9ac" stroke="#c49a5f" stroke-width="3" />
+    <path d="M660 246h28" stroke="#b8873f" stroke-width="5" stroke-linecap="round" />
+    <!-- 书与绿植 -->
+    <rect x="592" y="326" width="46" height="10" rx="2" fill="#7c3a32" />
+    <rect x="596" y="318" width="38" height="8" rx="2" fill="#33503f" />
+    <path d="M724 306c-12-14-12-28 0-38 12 10 12 24 0 38Z" fill="#5b7a5e" />
+    <path d="M724 306c-2-16 6-28 20-30-2 16-8 26-20 30Z" fill="#466349" />
+  </g>
+
+  <!-- 地毯 -->
+  <g>
+    <rect x="44" y="436" width="712" height="54" rx="8" fill="url(#suite-rug)" />
+    <rect x="58" y="444" width="684" height="38" rx="5" fill="none" stroke="#d9b27a" stroke-width="3" opacity="0.85" />
+    <rect x="96" y="454" width="608" height="18" rx="4" fill="#7c3a32" opacity="0.7" />
+  </g>
 </svg>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ElTag } from 'element-plus'
 
 import AsyncSection from '@/shared/AsyncSection.vue'
 import { countNights, hotelToday } from '@/shared/hotel-date'
@@ -140,24 +139,25 @@ onBeforeUnmount(() => {
 
     <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="loadDetail">
       <div v-if="!detail" class="room-detail-view__empty">
+        <span class="room-detail-view__empty-ornament" aria-hidden="true">✦</span>
         <p class="room-detail-view__empty-title">未找到该房型</p>
         <p class="room-detail-view__empty-desc">
           该房型可能已下线，或不支持所选入住人数。请返回房型列表查看其他房型。
         </p>
-        <RouterLink :to="listTarget" class="button-link button-link--plain">
-          返回房型列表
-        </RouterLink>
+        <RouterLink :to="listTarget" class="room-detail__pill">返回房型列表</RouterLink>
       </div>
 
       <article v-else class="room-detail">
-        <section class="room-detail__gallery surface-card">
-          <img
-            v-if="activeImage"
-            class="room-detail__image"
-            :src="activeImage"
-            :alt="`${detail.name} · 图片 ${activeImageIndex + 1}`"
-          />
-          <p v-else class="room-detail__image-placeholder">暂无图片</p>
+        <section class="room-detail__gallery">
+          <div class="room-detail__stage">
+            <img
+              v-if="activeImage"
+              class="room-detail__image"
+              :src="activeImage"
+              :alt="`${detail.name} · 图片 ${activeImageIndex + 1}`"
+            />
+            <p v-else class="room-detail__image-placeholder">暂无图片</p>
+          </div>
           <div v-if="detail.imageUrls.length > 1" class="room-detail__thumbs">
             <button
               v-for="(image, index) in detail.imageUrls"
@@ -173,16 +173,19 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="room-detail__info surface-card">
+        <section class="room-detail__info">
           <header class="room-detail__header">
-            <h1>{{ detail.name }}</h1>
-            <ElTag
+            <div class="room-detail__heading">
+              <p class="room-detail__eyebrow">客房</p>
+              <h1>{{ detail.name }}</h1>
+            </div>
+            <span
               v-if="detail.available !== undefined"
-              :type="detail.available ? 'success' : 'danger'"
-              effect="light"
+              class="room-detail__status"
+              :class="detail.available ? 'is-available' : 'is-soldout'"
             >
               {{ detail.available ? '可售' : '无房' }}
-            </ElTag>
+            </span>
           </header>
 
           <p class="room-detail__description">{{ detail.description }}</p>
@@ -214,7 +217,7 @@ onBeforeUnmount(() => {
           </section>
         </section>
 
-        <section class="room-detail__booking surface-card" aria-labelledby="detail-booking-heading">
+        <section class="room-detail__booking" aria-labelledby="detail-booking-heading">
           <h2 id="detail-booking-heading">参考价格与预订</h2>
 
           <div class="room-detail__price">
@@ -262,7 +265,7 @@ onBeforeUnmount(() => {
           <p v-else class="room-detail__booking-note">酒店联系方式暂未提供。</p>
 
           <div class="room-detail__actions">
-            <RouterLink :to="listTarget" class="button-link button-link--plain">
+            <RouterLink :to="listTarget" class="room-detail__pill room-detail__pill--dark">
               返回房型列表
             </RouterLink>
           </div>
@@ -284,8 +287,23 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  color: var(--portal-muted);
+}
+
+.room-detail-view__breadcrumb a {
+  color: var(--portal-ink-soft);
+  text-decoration: none;
+}
+
+.room-detail-view__breadcrumb a:hover {
+  color: var(--portal-green);
+  text-decoration: none;
+}
+
+.room-detail-view__breadcrumb [aria-current='page'] {
+  color: var(--portal-ink);
+  font-weight: 600;
 }
 
 .room-detail-view__empty {
@@ -295,28 +313,99 @@ onBeforeUnmount(() => {
   gap: var(--space-3);
   padding: var(--space-8) var(--space-4);
   text-align: center;
+  background-color: var(--portal-surface);
+  border: 1px dashed var(--portal-line-strong);
+  border-radius: var(--portal-radius);
+}
+
+.room-detail-view__empty-ornament {
+  font-size: 20px;
+  color: var(--portal-gold);
 }
 
 .room-detail-view__empty-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--color-text);
+  font-family: var(--portal-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--portal-ink);
 }
 
 .room-detail-view__empty-desc {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
   max-width: 36em;
+  font-size: 14px;
+  color: var(--portal-muted);
+}
+
+.room-detail-view :deep(.async-section__state) {
+  padding: var(--space-8) var(--space-4);
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
+}
+
+.room-detail-view :deep(.async-section__spinner) {
+  border-color: var(--portal-line);
+  border-top-color: var(--portal-green);
+}
+
+/* 通用胶囊按钮 */
+.room-detail__pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 24px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fbf3e4;
+  letter-spacing: 0.04em;
+  background-color: var(--portal-green);
+  border: 1px solid var(--portal-green);
+  border-radius: 999px;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.room-detail__pill:hover {
+  color: #fbf3e4;
+  background-color: var(--portal-green-dark);
+  border-color: var(--portal-green-dark);
+  text-decoration: none;
+}
+
+.room-detail__pill--dark {
+  color: #f4e6cf;
+  background-color: transparent;
+  border-color: rgb(239 224 204 / 40%);
+}
+
+.room-detail__pill--dark:hover {
+  color: var(--portal-ink);
+  background-color: var(--portal-gold-soft);
+  border-color: var(--portal-gold-soft);
 }
 
 .room-detail {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-4);
 }
 
+/* 图片画廊 */
 .room-detail__gallery {
   overflow: hidden;
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
+  box-shadow: 0 10px 30px rgb(36 25 30 / 6%);
+}
+
+.room-detail__stage {
+  position: relative;
+  overflow: hidden;
+  background-color: #efe1c9;
 }
 
 .room-detail__image {
@@ -330,15 +419,17 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: clamp(180px, 22vw, 280px);
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
-  background-color: var(--color-page-bg);
+  aspect-ratio: 16 / 10;
+  font-family: var(--portal-serif);
+  font-size: 14px;
+  color: var(--portal-muted);
+  background:
+    repeating-linear-gradient(45deg, rgb(205 181 147 / 18%) 0 12px, transparent 12px 24px), #f3e7d4;
 }
 
 .room-detail__thumbs {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
   padding: var(--space-3);
   overflow-x: auto;
 }
@@ -346,67 +437,123 @@ onBeforeUnmount(() => {
 .room-detail__thumb {
   flex: 0 0 96px;
   padding: 0;
+  overflow: hidden;
   background: none;
   border: 2px solid transparent;
-  border-radius: var(--radius-container);
+  border-radius: var(--portal-radius-sm);
   cursor: pointer;
-  overflow: hidden;
+  opacity: 0.72;
+  transition:
+    border-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.room-detail__thumb:hover {
+  opacity: 1;
 }
 
 .room-detail__thumb.is-active {
-  border-color: var(--color-brand);
+  border-color: var(--portal-gold);
+  opacity: 1;
 }
 
 .room-detail__thumb img {
+  display: block;
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
 }
 
-.room-detail__info,
-.room-detail__booking {
+/* 房型信息 */
+.room-detail__info {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  background-color: var(--portal-surface);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-radius);
 }
 
 .room-detail__header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
+}
+
+.room-detail__eyebrow {
+  font-size: 12px;
+  color: var(--portal-gold);
+  letter-spacing: 0.18em;
+}
+
+.room-detail__heading h1 {
+  margin-top: var(--space-1);
+  font-family: var(--portal-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--portal-ink);
+  letter-spacing: 0.03em;
+}
+
+.room-detail__status {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+
+.room-detail__status.is-available {
+  color: #1f4a35;
+  background-color: #edf5ef;
+  border-color: #b9d3c2;
+}
+
+.room-detail__status.is-soldout {
+  color: #7c3a32;
+  background-color: #fbeeeb;
+  border-color: #e2bdb5;
 }
 
 .room-detail__description {
-  font-size: var(--font-size-body);
-  color: var(--color-text);
   max-width: 48em;
+  font-size: 15px;
+  line-height: 1.85;
+  color: var(--portal-ink-soft);
 }
 
 .room-detail__facts {
   display: grid;
   gap: var(--space-3);
+  padding: var(--space-4);
   margin: 0;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
+  background-color: #f8f0e2;
+  border-radius: var(--portal-radius-sm);
 }
 
 .room-detail__fact dt {
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: 11px;
+  color: var(--portal-gold);
+  letter-spacing: 0.1em;
 }
 
 .room-detail__fact dd {
-  margin: 0;
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--portal-ink);
 }
 
-.room-detail__amenities h2,
-.room-detail__booking h2 {
-  font-size: 18px;
+.room-detail__amenities h2 {
   margin-bottom: var(--space-3);
+  font-family: var(--portal-serif);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--portal-ink);
+  letter-spacing: 0.04em;
 }
 
 .room-detail__amenities ul {
@@ -419,48 +566,81 @@ onBeforeUnmount(() => {
 }
 
 .room-detail__amenities li {
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
-  background-color: var(--color-page-bg);
-  border-radius: var(--radius-container);
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--portal-ink-soft);
+  background-color: #f5eddf;
+  border: 1px solid var(--portal-line);
+  border-radius: 999px;
+}
+
+/* 预订卡：深棕底金字，与首页主视觉呼应 */
+.room-detail__booking {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  color: #efe0cc;
+  background:
+    radial-gradient(circle at 85% 8%, rgb(221 180 130 / 16%), transparent 46%),
+    linear-gradient(160deg, #2b1e22 0%, #24191e 60%, #1e3027 100%);
+  border: 1px solid #3d2d2c;
+  border-radius: var(--portal-radius);
+  box-shadow: var(--portal-shadow);
+}
+
+.room-detail__booking h2 {
+  font-family: var(--portal-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: #fffaf0;
+  letter-spacing: 0.04em;
+}
+
+.room-detail__price {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid rgb(221 180 130 / 25%);
 }
 
 .room-detail__price-main {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .room-detail__price-amount {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--color-text);
+  font-family: var(--portal-serif);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--portal-gold-soft);
 }
 
 .room-detail__price-unit {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  color: rgb(239 224 204 / 70%);
 }
 
 .room-detail__price-note {
+  margin-top: var(--space-2);
   font-size: 12px;
-  color: var(--color-text-muted);
+  color: rgb(239 224 204 / 68%);
 }
 
 .room-detail__soldout {
   padding: var(--space-3);
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
-  background-color: var(--color-page-bg);
-  border-left: 4px solid var(--color-status-cleaning);
-  border-radius: var(--radius-container);
+  font-size: 13px;
+  color: #f6d9d2;
+  background-color: rgb(124 58 50 / 32%);
+  border: 1px solid rgb(214 138 125 / 45%);
+  border-left: 3px solid #d68a7d;
+  border-radius: var(--portal-radius-sm);
 }
 
 .room-detail__booking-note {
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text-muted);
   max-width: 44em;
+  font-size: 13px;
+  color: rgb(239 224 204 / 74%);
 }
 
 .room-detail__contact {
@@ -470,34 +650,82 @@ onBeforeUnmount(() => {
 }
 
 .room-detail__contact-item dt {
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: 11px;
+  color: var(--portal-gold-soft);
+  letter-spacing: 0.12em;
 }
 
 .room-detail__contact-item dd {
-  margin: 0;
-  font-size: var(--font-size-body-sm);
-  color: var(--color-text);
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #f4e6cf;
+  word-break: break-word;
+}
+
+.room-detail__contact-item dd a {
+  color: #f4e6cf;
+  text-decoration: none;
+  border-bottom: 1px solid rgb(221 180 130 / 45%);
+}
+
+.room-detail__contact-item dd a:hover {
+  color: #fffaf0;
+  border-bottom-color: var(--portal-gold-soft);
+  text-decoration: none;
 }
 
 .room-detail__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  padding-top: var(--space-2);
 }
 
 @media (min-width: 768px) {
+  .room-detail-view {
+    gap: var(--space-5);
+  }
+
   .room-detail__info,
   .room-detail__booking {
     padding: var(--space-6);
   }
 
   .room-detail__facts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .room-detail__contact {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .room-detail {
+    grid-template-columns: minmax(0, 1.7fr) minmax(300px, 0.9fr);
+    grid-template-areas:
+      'gallery booking'
+      'info booking';
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .room-detail__gallery {
+    grid-area: gallery;
+  }
+
+  .room-detail__info {
+    grid-area: info;
+  }
+
+  .room-detail__booking {
+    position: sticky;
+    top: 92px;
+    grid-area: booking;
+  }
+
+  .room-detail__heading h1 {
+    font-size: 32px;
   }
 }
 </style>
