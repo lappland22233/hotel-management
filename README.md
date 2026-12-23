@@ -85,10 +85,10 @@ apps/
 
 - 开发和 CI 统一使用 Node.js 24 LTS 与 npm。各应用提交自己的 `package-lock.json`，安装用 `npm ci`。Vue 单文件组件使用 `<script setup lang="ts">`，TypeScript 开启 `strict`，使用项目的 ESLint、Prettier 和类型检查配置。
 - 变量、函数和 API 字段使用 `camelCase`，组件和类型使用 `PascalCase`，目录及 URL 路径使用 `kebab-case`。业务枚举使用 API 规范中的值。字段名区分大小写，按契约拼写。
-- 界面与项目文档采用简体中文，Element Plus 用中文语言包。统一使用「房型」「入住」「退房」「预订」「房态」。组件内部样式优先用 scoped CSS。
-- 主题集中在 `src/styles/theme.css`。主色 `#1D4ED8`、背景 `#F5F7FA`、容器 `#FFFFFF`、正文 `#1F2937`。正文 14–16px，页面标题 24px，间距使用 4px 基准，容器圆角 8px。
-- 房态颜色使用主题变量，可用为绿、已预订为蓝、入住中为紫、待清洁为橙、维修中为红。每个状态同时显示文字。表单用 `ElForm`，日期用 `ElDatePicker`，后台表格和分页用 `ElTable`、`ElPagination`。所有交互保留可见焦点、表单标签和可读的图标按钮名称。
-- 门户移动端优先，登录页为品牌区与表单区并排，窄屏（900px 以下）改为上下排列。后台使用侧栏、顶栏及内容区。窄屏折叠菜单，宽表格在内容区滚动。异步页面具备加载、空状态、失败反馈和重试入口。
+- 界面与项目文档采用简体中文，Element Plus 用中文语言包。术语、状态文案、按钮权重、组件模式与无障碍要求统一遵循 [设计规范](docs/design-system.md)；本次审查发现与处置记录见 [2026-12 审查记录](docs/reviews/2026-12-audit.md)。组件内部样式优先用 scoped CSS，颜色、间距、字号和圆角只引用 `src/styles/tokens.css` 中的 token。
+- 一套设计语言、两套场景主题：门户与认证使用暖色公共主题，后台使用蓝色运营主题；主题由根元素 `data-surface` 切换，路由 `meta.surface` 决定场景。页面不得写局部主题覆盖或裸色值。
+- 业务状态只使用统一状态登记表与 `StatusBadge`，同时显示文案与语义色；房态、预订、清洁和房型可售性不得共用同一套文案。表单用 `ElForm`，日期用 `ElDatePicker`，后台表格和分页用 `ElTable`、`ElPagination`。所有交互保留可见焦点、表单标签和可读的图标按钮名称。
+- 内容断点统一为 480 / 768 / 960：门户移动优先，认证为品牌区与表单区并排、960px 以下上下排列；后台窄屏折叠菜单，宽表格只在内容区滚动。异步页面具备统一的加载、空状态、失败反馈和重试入口，并在 360px 视口不产生页面级横向滚动。
 
 ## 后端与数据库
 
@@ -110,7 +110,7 @@ npm test
 ```
 
 - 仅依赖 Node 24 内置的 `node:sqlite`，无需安装数据库服务。数据文件默认位于 `apps/api/data/hotel.sqlite`，已加入 `.gitignore`。
-- 演示账号按角色各一个（经理、前台、保洁、客房服务员、运维管理员），账号与密码来自 `.env` 的 `SEED_*` 变量；真实环境须替换示例值。
+- 演示账号按角色各一个（经理、前台、保洁、客房服务员、运维管理员），账号与密码来自 `.env` 的 `SEED_*` 变量；真实环境须替换示例值，`NODE_ENV=production` 时种子脚本会拒绝使用 `.env.example` 中的示例密码或缺失必填密码。
 - 后端按 `docs/roles-and-permissions.md` 的权限矩阵逐请求校验。角色枚举为 `housekeeping`、`room_attendant`、`front_desk`、`manager`、`ops_admin`，其中 `ops_admin` 为兜底权限。
 - 开发代理会保留浏览器的 `Origin`，与后端 `Host` 不同源。因此本地需在 `apps/api/.env` 配置 `TRUSTED_ORIGINS=http://localhost:5173`；生产同源部署保持为空。
 
@@ -119,7 +119,7 @@ npm test
 - 前端配置以 `apps/web/.env.example` 为模板。联调使用同源 `/api/v1`，Vite 开发代理默认指向 `http://127.0.0.1:3000`。门户可通过 `VITE_PORTAL_DATA_SOURCE=mock` 使用契约一致的模拟数据，联调时设为 `api`。`VITE_*` 会进入浏览器产物，只放公开配置。
 - 后端 `HOTEL_TIME_ZONE` 是服务端默认时区；门户的 `VITE_HOTEL_TIME_ZONE` 必须是 `VITE_HOTEL_ID` 对应门店的 IANA 时区，因为公开库存按门店时区计算。跨时区门店（例如洛杉矶）若沿用上海时区，默认入住日会错一天。演示默认使用 `Asia/Shanghai`。门户的酒店简介和联系方式按前端配置填写，真实环境须配置实际联系方式。api 模式必须同时配置 `VITE_HOTEL_ID` 与 `VITE_HOTEL_TIME_ZONE`，并让 `VITE_HOTEL_NAME`、`VITE_HOTEL_EMAIL` 等静态资料与门店一致；缺失任一项时门户显示配置错误并停止查询，不再回退 `hotel-main`。
 - 三组从同一 `main` 基线开发。改动接口字段、语义、权限或共享入口前，先与受影响组对齐，在同一变更中更新契约、类型、模拟数据及对应检查。提交说明注明受影响的路由、接口和验证结果。
-- 前端代码就绪后，在 `apps/web` 运行 `npm ci`、`npm run format:check`、`npm run lint`、`npm run type-check`、`npm test` 和 `npm run build`。合入前核对与本次改动相关的页面和接口。
+- 前端代码就绪后，在 `apps/web` 运行 `npm ci`、`npm run format:check`、`npm run lint`、`npm run type-check`、`npm test` 和 `npm run build`；浏览器回归运行 `npx playwright install chromium && npm run test:e2e`（自动启动临时 SQLite、API 与 Vite，并输出 `playwright-report/`）。`.github/workflows/ci.yml` 执行同样的检查。合入前核对与本次改动相关的页面和接口。
 
 | 验收方 | 交付检查 |
 | --- | --- |

@@ -6,7 +6,8 @@
  *     若请求带了入住/离店日期，则为每条房型附加「该区间是否可售」标记；
  *   - getPublicRoomType  详情：按门店 + 上架状态定位，人数超限按 404 处理（不泄露房型存在性）。
  * 多酒店隔离：所有查询都带 hotel_id，同名房型在不同门店互不影响；
- * 库存判定统一复用 shared/availability 的 isRoomTypeAvailable（按实际占用窗口逐晚计算），
+ * 库存判定统一复用 shared/availability 的 areRoomTypesAvailable（列表批量）与
+ * isRoomTypeAvailable（详情），二者共用同一套占用窗口逐晚计算，
  * 因此门户展示的可售量与下单校验永远同口径。
  */
 
@@ -14,8 +15,10 @@
 import { getDb } from '../../db/index.ts'
 // 统一错误工厂：详情不存在或人数超限时返回 404
 import { errors } from '../../http/errors.ts'
-// 可售判定：房型在区间内每晚是否都还有余量（含维修房排除与提前入住/逾期未退口径）
-import { isRoomTypeAvailable } from '../shared/availability.ts'
+// 可售判定：
+//   areRoomTypesAvailable —— 批量判定当前页多个房型（合并房间数 / 预订 / 门店时区查询）
+//   isRoomTypeAvailable   —— 单个房型详情（与批量判定共用同一套逐晚口径）
+import { areRoomTypesAvailable, isRoomTypeAvailable } from '../shared/availability.ts'
 // 行 → 门户 DTO 映射：snake_case 转 camelCase，JSON 列展开为数组
 import { toPublicRoomType } from '../shared/mappers.ts'
 // 类型：DTO 与数据库行
@@ -101,26 +104,29 @@ export function listPublicRoomTypes(
 
   // 是否计算可售量：只有带齐入住/离店日期才算（否则 available 字段不输出）
   const withAvailability = hasDates(filters)
-  // 行 → DTO：带日期时逐条做库存判定（N 次 isRoomTypeAvailable，页大小已限制 ≤100）
+  // 批量判定当前页所有房型的可售性：一次房间数查询 + 一次预订查询 + 一次门店时区读取，
+  // 结果与逐个调用 isRoomTypeAvailable 完全一致（同一判定函数与占用窗口口径）。
+  const availability = withAvailability
+    ? areRoomTypesAvailable(
+        // 当前页房型 ID 列表
+        rows.map((row) => row.id),
+        // 门店隔离：同一房型在不同门店库存互不影响
+        hotelId,
+        // 经 hasDates 保证非空，此处断言为 string
+        filters.checkinDate as string,
+        // 同上
+        filters.checkoutDate as string,
+      )
+    // 未带日期：不做判定，保持响应体形状为「无 available 字段」
+    : undefined
+  // 行 → DTO：带日期时附上批量判定结果（未命中时保守按不可售处理）
   const items = rows.map((row) =>
     // 公开字段映射；第二个参数为 undefined 时响应体不含 available 键
     toPublicRoomType(
       // 数据库行
       row,
-      // 带日期：按本房型在本门店的实际占用逐晚判断是否可售
-      withAvailability
-        ? isRoomTypeAvailable(
-            // 房型 ID
-            row.id,
-            // 门店隔离：同一房型在不同门店库存互不影响
-            hotelId,
-            // 经 hasDates 保证非空，此处断言为 string
-            filters.checkinDate as string,
-            // 同上
-            filters.checkoutDate as string,
-          )
-        // 未带日期：不做判定，保持响应体形状为「无 available 字段」
-        : undefined,
+      // 带日期：取本房型的批量判定结果；未带日期不输出 available 字段
+      availability === undefined ? undefined : (availability.get(row.id) ?? false),
     ),
   )
 

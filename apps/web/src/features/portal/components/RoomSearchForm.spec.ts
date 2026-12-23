@@ -30,13 +30,13 @@ describe('RoomSearchForm', () => {
           checkoutDate: '2027-01-09',
           // 入住人数
           guestCount: 2,
-        // 结束 initialValues
+          // 结束 initialValues
         },
         // submitting=false 表示当前不在提交中，按钮可用
         submitting: false,
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 直接提交表单，触发校验
@@ -49,7 +49,7 @@ describe('RoomSearchForm', () => {
     await vi.waitFor(() => {
       // 断言：已经出现字段级错误提示
       expect(wrapper.find('.el-form-item__error').exists()).toBe(true)
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 按文案精确定位「重置」按钮
@@ -65,11 +65,11 @@ describe('RoomSearchForm', () => {
     await vi.waitFor(() => {
       // 断言：错误提示已消失，重置必须把校验态一并清空
       expect(wrapper.find('.el-form-item__error').exists()).toBe(false)
-    // 结束 waitFor
+      // 结束 waitFor
     })
     // 断言：重置同时抛出 search 事件，父级据此重新查询默认条件
     expect(wrapper.emitted('search')).toBeTruthy()
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：路由同步表单值时清除旧校验错误
@@ -86,13 +86,13 @@ describe('RoomSearchForm', () => {
           checkoutDate: '2027-01-09',
           // 入住人数
           guestCount: 2,
-        // 结束 initialValues
+          // 结束 initialValues
         },
         // submitting=false
         submitting: false,
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 提交，触发校验错误
@@ -103,7 +103,7 @@ describe('RoomSearchForm', () => {
     await vi.waitFor(() => {
       // 断言：错误提示确实出现了
       expect(wrapper.find('.el-form-item__error').exists()).toBe(true)
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 路由把表单恢复成有效日期，例如点击顶部「房型」回到默认查询
@@ -117,9 +117,9 @@ describe('RoomSearchForm', () => {
         checkoutDate: '2027-01-10',
         // 入住人数
         guestCount: 2,
-      // 结束 initialValues
+        // 结束 initialValues
       },
-    // 结束 setProps
+      // 结束 setProps
     })
     // 等待 props 变更引发的重渲染
     await flushPromises()
@@ -128,8 +128,8 @@ describe('RoomSearchForm', () => {
     await vi.waitFor(() => {
       // 断言：旧校验错误被清除，用户不再被已不成立的错误卡住
       expect(wrapper.find('.el-form-item__error').exists()).toBe(false)
-    // 结束 waitFor
+      // 结束 waitFor
     })
-  // 结束用例
+    // 结束用例
   })
 })

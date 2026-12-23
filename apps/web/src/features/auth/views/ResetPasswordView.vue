@@ -14,8 +14,10 @@ import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'eleme
 // 引入表单类型：FormInstance 用于校验，FormRules 约束规则结构
 import type { FormInstance, FormRules } from 'element-plus'
 
-// 引入认证页通用卡片布局（居中卡片 + 插画 + 链接区）
-import AuthCard from '../components/AuthCard.vue'
+// 引入认证页唯一外壳
+import AuthShell from '../components/AuthShell.vue'
+// 四个认证流程共用同一密码显隐交互
+import PasswordInput from '../components/PasswordInput.vue'
 // 引入重置密码接口：提交账号、令牌与新密码
 import { confirmPasswordReset } from '../session'
 
@@ -124,7 +126,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <AuthCard
+  <AuthShell
     title="重置密码"
     hint="请输入账号与重置令牌，并设置新密码"
     title-id="reset-password-title"
@@ -142,7 +144,7 @@ async function submit(): Promise<void> {
     <!-- 重置表单：标签置顶，回车与按钮统一走 submit -->
     <ElForm
       ref="formRef"
-      class="auth-form"
+      class="ui-form auth-form"
       :model="form"
       :rules="rules"
       label-position="top"
@@ -168,26 +170,23 @@ async function submit(): Promise<void> {
         />
       </ElFormItem>
 
-      <!-- 新密码字段：使用 Element Plus 内置 show-password 提供显隐切换 -->
+      <!-- 新密码字段：与登录/注册共用 PasswordInput 显隐切换 -->
       <ElFormItem label="新密码" prop="password">
-        <ElInput
+        <PasswordInput
           v-model="form.password"
-          type="password"
           autocomplete="new-password"
           placeholder="请输入新密码"
-          show-password
           :disabled="submitting"
         />
       </ElFormItem>
 
       <!-- 确认新密码字段：回车即提交，避免用户还要移动到按钮 -->
       <ElFormItem label="确认新密码" prop="confirmPassword">
-        <ElInput
+        <PasswordInput
           v-model="form.confirmPassword"
-          type="password"
+          label="确认密码"
           autocomplete="new-password"
           placeholder="请再次输入新密码"
-          show-password
           :disabled="submitting"
           @keyup.enter="submit"
         />
@@ -195,7 +194,7 @@ async function submit(): Promise<void> {
 
       <!-- 提交按钮：loading 与禁用都由 submitting 驱动 -->
       <ElButton
-        class="auth-form__submit"
+        class="ui-form__submit auth-form__submit"
         type="primary"
         native-type="submit"
         :loading="submitting"
@@ -207,28 +206,15 @@ async function submit(): Promise<void> {
 
     <!-- 底部链接插槽：返回登录，或令牌过期后重新申请 -->
     <template #links>
-      <a href="/login">返回登录</a>
-      <a href="/forgot-password">重新申请令牌</a>
+      <RouterLink to="/login">返回登录</RouterLink>
+      <RouterLink to="/forgot-password">重新申请令牌</RouterLink>
     </template>
-  </AuthCard>
+  </AuthShell>
 </template>
 
 <style scoped>
 /* 错误提示条贴近卡片内容：清掉默认外边距 */
 .auth-alert {
   margin: 0;
-}
-
-/* 表单纵向排布，用 gap 统一字段与按钮间距 */
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-/* 提交按钮撑满卡片宽度并留出与上方字段的间距 */
-.auth-form__submit {
-  width: 100%;
-  margin-top: var(--space-2);
 }
 </style>

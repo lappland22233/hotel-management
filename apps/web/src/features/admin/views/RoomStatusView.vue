@@ -17,19 +17,20 @@ import {
   ElEmpty,
   ElMessage,
   ElOption,
-  ElPagination,
   ElSelect,
   ElTable,
   ElTableColumn,
-  ElTag,
 } from 'element-plus'
 
-// 权限判定：把角色映射为能力，避免页面里散落角色字符串
-import { hasPermission } from '@/features/auth/permissions'
+// 页面头、筛选栏与数据表格卡片：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import FilterBar from '@/shared/FilterBar.vue'
+import FilterField from '@/shared/FilterField.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
+// 权限判定：角色决定可用的房态筛选，与服务端限制保持同一口径
+import { hasPermission, roomStatusFilterCapabilities } from '@/features/auth/permissions'
 // 当前登录用户：取 role 判断能否确认清洁
 import { currentUser } from '@/features/auth/session'
-// 通用异步区块：统一承载 loading / error / empty 三态与重试
-import AsyncSection from '@/shared/AsyncSection.vue'
 // 异常翻译：把接口与网络错误转成可展示的中文文案
 import { describeSubmitFailure } from '@/shared/form-errors'
 // 酒店时区的「今天」：避免浏览器时区跨日导致默认日期偏差
@@ -44,8 +45,9 @@ import type { AdminRoomType, RoomStatus, RoomStatusItem } from '../api/types'
 import { watchCurrentHotel } from '../hotel-store'
 // 房态分布环形图：接收五态计数与当前高亮状态，点击图例回传 select
 import RoomStatusDonut from '../components/RoomStatusDonut.vue'
-// 房态标签：把 RoomStatus 渲染为带颜色的标签，表格与分布图保持同一套语义
-import StatusTag from '../components/StatusTag.vue'
+// 房态徽标与登记表：表格、分布图 legend 共用同一文案/tone 来源
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { roomStatusBadge } from '@/shared/status'
 
 // 组件初始化时的「今天」：只取一次，作为默认查询日期
 const today = hotelToday()
@@ -87,6 +89,12 @@ const canClean = computed(() => {
   // 每次求值都取当前用户，账号切换（重新登录）后能立即反映
   const role = currentUser()?.role
   return role ? hasPermission(role, 'room:clean') : false
+})
+
+// 筛选能力：保洁仅楼层、客房服务员楼层+状态、前台及以上全部
+const filterCapabilities = computed(() => {
+  const role = currentUser()?.role
+  return role ? roomStatusFilterCapabilities(role) : { roomType: false, status: false }
 })
 
 // 房型 id -> 房型名；字典缺失时退回 id，保证表格不留空白
@@ -135,9 +143,10 @@ async function load(): Promise<void> {
     // 空串统一转 undefined，避免把「全部」当作有效筛选传给后端
     const result = await fetchRoomStatus({
       date: date.value,
-      roomTypeId: roomTypeId.value || undefined,
+      // 只发送当前角色允许的筛选参数，避免触发服务端 403
+      roomTypeId: filterCapabilities.value.roomType ? roomTypeId.value || undefined : undefined,
       floor: floor.value || undefined,
-      status: status.value || undefined,
+      status: filterCapabilities.value.status ? status.value || undefined : undefined,
       page: page.value,
       pageSize: pageSize.value,
     })
@@ -193,6 +202,7 @@ const statusCounts = computed<Record<RoomStatus, number>>(() => {
 /** 点击图例：设为该状态筛选；再次点击同一状态则取消 */
 // 图例点击的切换逻辑：实现「点一下筛选、再点一下取消」的开关式交互
 function toggleStatus(next: RoomStatus): void {
+  if (!filterCapabilities.value.status) return
   status.value = status.value === next ? '' : next
   // 复用统一入口，重置页码并重新查询
   applyFilters()
@@ -253,21 +263,14 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 <template>
   <section class="room-status">
-    <!-- 页头：标题与业务说明（本页无全局按钮，刷新放在筛选栏） -->
-    <header class="room-status__header">
-      <!-- 页面标题 -->
-      <h2 class="room-status__title">房态看板</h2>
-      <!-- 说明五种房态的含义，帮助新前台理解图例 -->
-      <p class="room-status__hint">按日期查看各房间的可用、预订、在住、清洁与维修状态。</p>
-    </header>
+    <PageHeader
+      title="房态看板"
+      hint="按日期查看各房间的可用、已预订、入住中、待清洁与维修中状态。"
+    />
 
-    <!-- 筛选栏：日期 + 房型 + 楼层 + 房态 + 手动刷新 -->
-    <div class="surface-card room-status__filters">
-      <!-- 日期筛选组：房态以「某一天」为口径，日期是主筛选条件 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">日期</span>
-        <!-- value-format 固定 YYYY-MM-DD 直接对接接口，change 时重新查询 -->
+    <!-- 筛选栏：日期 + 角色允许的房型/楼层/房态筛选 + 刷新 -->
+    <FilterBar label="房态筛选">
+      <FilterField label="日期">
         <ElDatePicker
           v-model="date"
           type="date"
@@ -276,13 +279,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           placeholder="选择日期"
           @change="applyFilters"
         />
-      </label>
+      </FilterField>
 
-      <!-- 房型筛选组 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">房型</span>
-        <!-- 绑定 roomTypeId；filterable 支持按名称快速检索，clearable 恢复全部 -->
+      <FilterField v-if="filterCapabilities.roomType" label="房型">
         <ElSelect
           v-model="roomTypeId"
           placeholder="全部房型"
@@ -290,29 +289,18 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           filterable
           @change="applyFilters"
         >
-          <!-- 房型选项来自字典，值用 id、显示用名称 -->
           <ElOption v-for="item in roomTypes" :key="item.id" :label="item.name" :value="item.id" />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 楼层筛选组 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">楼层</span>
-        <!-- 选项来自房间列表的去重楼层集合，与看板筛选结果解耦 -->
+      <FilterField label="楼层">
         <ElSelect v-model="floor" placeholder="全部楼层" clearable @change="applyFilters">
-          <!-- 楼层既是显示文本也是筛选值 -->
           <ElOption v-for="item in floorOptions" :key="item" :label="item" :value="item" />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 房态筛选组 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">房态</span>
-        <!-- 与分布图图例联动：这里改状态，环形图高亮同步变化 -->
+      <FilterField v-if="filterCapabilities.status" label="房态">
         <ElSelect v-model="status" placeholder="全部状态" clearable @change="applyFilters">
-          <!-- 状态选项由 ROOM_STATUS_LABELS 派生，与后端枚举同源 -->
           <ElOption
             v-for="[value, label] in statusOptions"
             :key="value"
@@ -320,11 +308,12 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
             :value="value"
           />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 手动刷新：日期未变时也可重取（如刚办理入住/退房） -->
-      <ElButton type="primary" :loading="loading" @click="load">刷新</ElButton>
-    </div>
+      <template #actions>
+        <ElButton :loading="loading" @click="load">刷新</ElButton>
+      </template>
+    </FilterBar>
 
     <!-- 房型字典失败提示：降级说明 + 具体错误，role=status 让读屏软件播报 -->
     <p v-if="roomTypeError" class="room-status__notice" role="status">
@@ -343,82 +332,71 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
         </p>
       </header>
       <!-- 环形图：counts 为五态计数，active 高亮当前筛选状态，select 回传点击的图例 -->
-      <RoomStatusDonut :counts="statusCounts" :active="status" @select="toggleStatus" />
+      <RoomStatusDonut
+        :counts="statusCounts"
+        :active="status"
+        :interactive="filterCapabilities.status"
+        @select="toggleStatus"
+      />
     </section>
 
-    <!-- 列表主体卡片 -->
-    <div class="surface-card room-status__body">
-      <!-- 异步区块：统一处理加载中、加载失败、空数据三态，并暴露重试 -->
-      <AsyncSection
-        :loading="loading"
-        :error="loadError"
-        :empty="isEmpty"
-        empty-text="该日期与筛选条件下没有房间"
-        :on-retry="load"
-      >
-        <!-- 表格外层：列多时横向滚动，避免房号/房型被压缩 -->
-        <div class="room-status__table-wrap">
-          <!-- 房态表格：以 roomId 作为行键，斑马纹提升可读性 -->
-          <ElTable :data="items" row-key="roomId" stripe table-layout="auto">
-            <!-- 房号：前台辨识房间的第一标识 -->
-            <ElTableColumn prop="roomNumber" label="房号" min-width="100" />
-            <!-- 房型列：接口只返回 roomTypeId，这里翻译成名称 -->
-            <ElTableColumn label="房型" min-width="140">
-              <!-- 自定义单元格：显示房型名，字典缺失时退回 id -->
-              <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
-            </ElTableColumn>
-            <!-- 楼层：配合楼层筛选快速定位 -->
-            <ElTableColumn prop="floor" label="楼层" min-width="80" />
-            <!-- 房态列：用统一标签组件渲染颜色语义（可用/预订/在住/待清洁/维修） -->
-            <ElTableColumn label="房态" min-width="120">
-              <!-- 自定义单元格：StatusTag 负责颜色与中文标签 -->
-              <template #default="{ row }">
-                <!-- 房态标签组件：按 RoomStatus 渲染颜色与中文文案，与看板图例保持同一套语义 -->
-                <StatusTag :status="row.status as RoomStatus" />
-              </template>
-            </ElTableColumn>
-            <!-- 操作列：仅具备 room:clean 权限时整列渲染 -->
-            <ElTableColumn v-if="canClean" label="操作" min-width="120">
-              <!-- 自定义单元格：待清洁可确认，其余状态显示只读提示 -->
-              <template #default="{ row }">
-                <!-- 确认清洁：仅「待清洁」房间可见，loading 精确到当前房 -->
-                <ElButton
-                  v-if="row.status === 'needs_cleaning'"
-                  size="small"
-                  type="primary"
-                  plain
-                  :loading="cleaningId === row.roomId"
-                  :aria-label="`确认房间 ${row.roomNumber} 已清洁`"
-                  @click="confirmClean(row as RoomStatusItem)"
-                >
-                  确认清洁
-                </ElButton>
-                <!-- 非待清洁状态：用只读标签占位，保持列宽与视觉对齐 -->
-                <ElTag v-else size="small" type="info" disable-transitions>无需清洁</ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 表格内空态：AsyncSection 已判空，这里兜底 el-table 自带空占位 -->
-            <template #empty>
-              <!-- 空态占位：无匹配房间时提示「没有匹配的房间」，避免表格出现空白区域 -->
-              <ElEmpty description="没有匹配的房间" />
-            </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页区：右对齐，支持切页与改每页条数 -->
-        <div class="room-status__pagination">
-          <!-- 分页器：页码/页长双向绑定，变化由 watch 触发重新查询 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
-    </div>
+    <!-- 数据表格卡片：统一异步状态、滚动容器与分页 -->
+    <DataTableCard
+      v-model:page="page"
+      v-model:page-size="pageSize"
+      :loading="loading"
+      :error="loadError"
+      :empty="isEmpty"
+      empty-text="该日期与筛选条件下没有房间"
+      :total="total"
+      :on-retry="load"
+    >
+      <!-- 房态表格：以 roomId 作为行键，斑马纹提升可读性 -->
+      <ElTable :data="items" row-key="roomId" stripe table-layout="auto">
+        <!-- 房号：前台辨识房间的第一标识 -->
+        <ElTableColumn prop="roomNumber" label="房号" min-width="100" />
+        <!-- 房型列：接口只返回 roomTypeId，这里翻译成名称 -->
+        <ElTableColumn label="房型" min-width="140">
+          <!-- 自定义单元格：显示房型名，字典缺失时退回 id -->
+          <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
+        </ElTableColumn>
+        <!-- 楼层：配合楼层筛选快速定位 -->
+        <ElTableColumn prop="floor" label="楼层" min-width="80" />
+        <!-- 房态列：用统一标签组件渲染颜色语义（可用/预订/在住/待清洁/维修） -->
+        <ElTableColumn label="房态" min-width="120">
+          <!-- 自定义单元格：StatusBadge 负责颜色与中文标签 -->
+          <template #default="{ row }">
+            <!-- 房态标签组件：按 RoomStatus 渲染颜色与中文文案，与看板图例保持同一套语义 -->
+            <StatusBadge v-bind="roomStatusBadge(row.status as RoomStatus)" />
+          </template>
+        </ElTableColumn>
+        <!-- 操作列：仅具备 room:clean 权限时整列渲染 -->
+        <ElTableColumn v-if="canClean" label="操作" min-width="120">
+          <!-- 自定义单元格：待清洁可确认，其余状态显示只读提示 -->
+          <template #default="{ row }">
+            <!-- 确认清洁：仅「待清洁」房间可见，loading 精确到当前房 -->
+            <ElButton
+              v-if="row.status === 'needs_cleaning'"
+              size="small"
+              type="primary"
+              plain
+              :loading="cleaningId === row.roomId"
+              :aria-label="`确认房间 ${row.roomNumber} 已清洁`"
+              @click="confirmClean(row as RoomStatusItem)"
+            >
+              确认清洁
+            </ElButton>
+            <!-- 非待清洁状态：用只读标签占位，保持列宽与视觉对齐 -->
+            <StatusBadge v-else label="无需清洁" tone="neutral" />
+          </template>
+        </ElTableColumn>
+        <!-- 表格内空态：AsyncSection 已判空，这里兜底 el-table 自带空占位 -->
+        <template #empty>
+          <!-- 空态占位：无匹配房间时提示「没有匹配的房间」，避免表格出现空白区域 -->
+          <ElEmpty description="没有匹配的房间" />
+        </template>
+      </ElTable>
+    </DataTableCard>
   </section>
 </template>
 
@@ -430,71 +408,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
   gap: var(--space-4);
 }
 
-/* 页头：纯文案纵向排列，标题在上说明在下 */
-.room-status__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 页面标题：跟随全局标题字号，与 admin 其它页一致 */
-.room-status__title {
-  font-size: var(--font-size-title);
-}
-
-/* 标题下说明：弱化颜色与字号，形成次级信息层次 */
-.room-status__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 筛选卡片：横向排列，底部对齐让按钮与控件基线齐平 */
-.room-status__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-/* 单个筛选项：标签在上控件在下，最小宽度防止控件过窄 */
-.filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 150px;
-  flex: 1 1 150px;
-}
-
-/* 筛选字段名：弱化样式，与控件视觉区分 */
-.filter__label {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 列表卡片：纵向排布表格与分页 */
-.room-status__body {
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* 表格外层：列多时允许横向滚动，保证内容可读 */
-.room-status__table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
-/* 分页容器：右对齐，符合列表页常规布局 */
-.room-status__pagination {
-  display: flex;
-  justify-content: flex-end;
-}
-
 /* 提示文案：借用「清洁中」状态色，既醒目又不与错误红冲突 */
 .room-status__notice {
-  color: var(--color-status-cleaning);
+  color: var(--color-warning);
   font-size: var(--font-size-body-sm);
 }
 

@@ -13,3 +13,7 @@ apps/api/data/
 *.sqlite
 *.sqlite-journal
 cookies.txt
+
+# Playwright 产物
+playwright-report/
+test-results/

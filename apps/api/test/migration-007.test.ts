@@ -69,6 +69,8 @@ const NEW_MIGRATION = '007_checked_in_date.sql'
 /** 007 之后紧跟着 008：按门店时区回填实际入住日的数据修正。 */
 // 回填逻辑在 008，因此升级断言里必须同时出现 008
 const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
+/** 008 之后还有 009（限流计数持久化表），升级一路跑到最新同样会执行。 */
+const RATE_LIMIT_MIGRATION = '009_rate_limits.sql'
 // 固定时间戳：所有准备数据的 created_at/updated_at 都用它，保证断言可复现
 const STAMP = '2025-12-01T00:00:00.000Z'
 
@@ -209,7 +211,7 @@ describe('迁移 007：记录实际入住日期', () => {
       import('../src/db/index.ts'),
     ])
     // 007 只建列，回填由 008 的 data-fix 完成，所以两个文件都会执行
-    assert.deepEqual(runMigrations(), [NEW_MIGRATION, DATA_FIX_MIGRATION])
+    assert.deepEqual(runMigrations(), [NEW_MIGRATION, DATA_FIX_MIGRATION, RATE_LIMIT_MIGRATION])
 
     const db = getDb()
     // 结构断言：新列确实存在；否则后续回填断言会因读取不到列而报错

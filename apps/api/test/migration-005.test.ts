@@ -63,6 +63,9 @@ const LAST_MIGRATION = '007_checked_in_date.sql'
 /** 007 之后还有 008（按门店时区回填实际入住日的 data-fix），同样会连带执行。 */
 // 008 是数据修复迁移，也会出现在 runMigrations 的返回列表中
 const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
+/** 008 之后还有 009（限流计数持久化表），老库升级会一路跑到最新，同样连带执行。 */
+// 009 是普通的建表加索引迁移，也会出现在 runMigrations 的返回列表中
+const RATE_LIMIT_MIGRATION = '009_rate_limits.sql'
 // 需要核对行数的表清单：既包含被重建的三张表，也包含依赖它们（可能被级联删除）的表
 const COUNTED_TABLES = [
   'hotels',
@@ -267,12 +270,13 @@ describe('迁移 005：跨门店唯一约束', () => {
       import('../src/db/migrate.ts'),
       import('../src/db/index.ts'),
     ])
-    // 升级应只补跑 005~008（001~004 已记录），顺序必须严格递增
+    // 升级应只补跑 005~009（001~004 已记录），顺序必须严格递增
     assert.deepEqual(runMigrations(), [
       NEW_MIGRATION,
       NEXT_MIGRATION,
       LAST_MIGRATION,
       DATA_FIX_MIGRATION,
+      RATE_LIMIT_MIGRATION,
     ])
 
     // 通过应用侧连接读取升级后的库，确保断言的是应用真实看到的状态
@@ -484,7 +488,7 @@ describe('迁移 005：跨门店唯一约束', () => {
       /UNIQUE constraint failed/,
     )
 
-    // 迁移记录表最终内容：老基线 + 005~008 各一条，顺序按名称排序
+    // 迁移记录表最终内容：老基线 + 005~009 各一条，顺序按名称排序
     // 若执行器重复登记，这里会出现重复项而失败
     const applied = (
       db.prepare('SELECT name FROM _migrations ORDER BY name').all() as unknown as Array<{
@@ -497,6 +501,7 @@ describe('迁移 005：跨门店唯一约束', () => {
       NEXT_MIGRATION,
       LAST_MIGRATION,
       DATA_FIX_MIGRATION,
+      RATE_LIMIT_MIGRATION,
     ])
   })
 })

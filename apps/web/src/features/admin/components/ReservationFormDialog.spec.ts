@@ -37,7 +37,7 @@ vi.mock('../api/admin-api', () => ({
   createReservation: (...args: unknown[]) => createReservation(...args),
   // 转发更新请求到外部 mock
   updateReservation: (...args: unknown[]) => updateReservation(...args),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -77,9 +77,9 @@ function stubUuidSequence(): void {
   vi.stubGlobal('crypto', {
     // 每次调用返回 idem-key-N，第 1 次为 idem-key-1
     randomUUID: () => `idem-key-${(counter += 1)}`,
-  // 结束桩函数
+    // 结束桩函数
   })
-// 结束 stubUuidSequence
+  // 结束 stubUuidSequence
 }
 
 // 挂载弹窗（初始不可见，模拟页面初始状态）
@@ -113,7 +113,7 @@ async function closeDialog(wrapper: VueWrapper): Promise<void> {
   await wrapper.setProps({ visible: false })
   // 等待渲染完成
   await flushPromises()
-// 结束 closeDialog
+  // 结束 closeDialog
 }
 
 // 填一份固定内容，便于验证「相同内容」与「改动字段」两种场景
@@ -130,13 +130,13 @@ async function fillForm(wrapper: VueWrapper, contactName = '张三'): Promise<vo
   checkout!.vm.$emit('update:modelValue', '2027-01-10')
   // 等待响应式更新完成
   await flushPromises()
-  // 填写客人姓名，按 placeholder 定位输入框
-  await wrapper.find('input[placeholder="请输入客人姓名"]').setValue(contactName)
-  // 填写客人电话（假号码，仅满足校验）
-  await wrapper.find('input[placeholder="请输入客人电话"]').setValue('13800000000')
+  // 填写联系人姓名，按 placeholder 定位输入框
+  await wrapper.find('input[placeholder="请输入联系人姓名"]').setValue(contactName)
+  // 填写联系人电话（假号码，仅满足校验）
+  await wrapper.find('input[placeholder="请输入联系人电话"]').setValue('13800000000')
   // 等待表单状态更新
   await flushPromises()
-// 结束 fillForm
+  // 结束 fillForm
 }
 
 // 提交表单：点「保存」并等待校验与请求完成
@@ -155,7 +155,7 @@ async function submit(wrapper: VueWrapper): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 50))
   // 再次冲洗微任务，确保 UI 状态与 emitted 事件都已落地
   await flushPromises()
-// 结束 submit
+  // 结束 submit
 }
 
 // 取第 index 次提交时传给 createReservation 的幂等键
@@ -164,7 +164,7 @@ async function submit(wrapper: VueWrapper): Promise<void> {
 function keyOfCall(index: number): string {
   // 返回该次调用的幂等键
   return (createReservation.mock.calls[index] as unknown as [unknown, string])[1]
-// 结束 keyOfCall
+  // 结束 keyOfCall
 }
 
 // 每个用例前重置两个接口 mock 并预设新建成功
@@ -179,7 +179,7 @@ beforeEach(() => {
   stubUuidSequence()
   // 监听成功提示，避免真实弹窗污染测试输出
   vi.spyOn(ElMessage, 'success')
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局替换与 spy
@@ -190,7 +190,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   // 清空 mock 调用记录
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：幂等键生命周期（本文件的核心契约）
@@ -243,7 +243,7 @@ describe('ReservationFormDialog 幂等键生命周期', () => {
     createReservation.mockRejectedValueOnce(
       // 服务端 500，提示「服务暂时不可用」
       new ApiError({ code: ErrorCode.INTERNAL_ERROR, message: '服务暂时不可用', status: 500 }),
-    // 结束错误构造
+      // 结束错误构造
     )
     // 挂载弹窗
     const wrapper = await mountDialog()
@@ -279,7 +279,7 @@ describe('ReservationFormDialog 幂等键生命周期', () => {
     createReservation.mockRejectedValueOnce(
       // 服务端 400，提示请检查填写内容
       new ApiError({ code: ErrorCode.VALIDATION_ERROR, message: '请检查填写内容', status: 400 }),
-    // 结束错误构造
+      // 结束错误构造
     )
     // 挂载弹窗
     const wrapper = await mountDialog()

@@ -40,8 +40,8 @@ import type { FormInstance, FormRules } from 'element-plus'
 
 // 引入统一错误归一化工具：把各种异常（网络、HTTP、业务码）转成带 retryAfter 等信息的 ApiError
 import { toApiError } from '@/shared/api-client'
-// 引入员工入口外壳布局组件：左品牌右表单
-import StaffAccess from '../components/StaffAccess.vue'
+// 引入认证页唯一外壳：左品牌右表单
+import AuthShell from '../components/AuthShell.vue'
 // 引入密码输入组件：带显隐切换按钮
 import PasswordInput from '../components/PasswordInput.vue'
 // 引入小游戏彩蛋组件：命中特定账号密码时替换登录界面
@@ -291,13 +291,6 @@ async function returnToLogin() {
   accountInput.value?.focus()
 }
 
-// 当前员工认证接口仅支持账号密码，其他入口不得生成模拟会话。
-// 第三方登录占位：统一提示未接入，避免用户以为点击无效
-function explainProvider(provider: string) {
-  // 用 info 级全局消息说明该方式暂未开放，并引导改用员工账号密码
-  ElMessage.info(`${provider}登录暂未接入，请使用员工账号和密码登录。`)
-}
-
 // 提交登录：串起「拦截重复提交 → 表单校验 → 彩蛋判定 → 调用登录 → 分类处理错误」
 async function submit(): Promise<void> {
   // 彩蛋播放中、已在提交、或 429 等待期内一律直接返回，避免重复请求
@@ -420,7 +413,7 @@ async function clearReasonFromUrl(): Promise<void> {
   <!-- 彩蛋模式：命中特定账号密码组合时，用整屏小游戏替换登录卡片，关闭后回到登录表单 -->
   <LittleDays v-if="playing" @close="returnToLogin" />
   <!-- 正常登录页外壳：左品牌右表单；说明文案随「是否需要选择门店」动态切换 -->
-  <StaffAccess
+  <AuthShell
     v-else
     title="员工登录"
     title-id="login-title"
@@ -465,7 +458,7 @@ async function clearReasonFromUrl(): Promise<void> {
     <!-- 登录表单：标签置顶、隐藏必填星号，回车/提交按钮统一走 submit -->
     <ElForm
       ref="formRef"
-      class="login-form"
+      class="ui-form login-form"
       :model="{ username, password, hotelId }"
       :rules="rules"
       label-position="top"
@@ -522,7 +515,7 @@ async function clearReasonFromUrl(): Promise<void> {
 
       <!-- 提交按钮：native-type=submit 让回车也能提交；限流等待期内一并禁用 -->
       <ElButton
-        class="login-form__submit"
+        class="ui-form__submit login-form__submit"
         type="primary"
         native-type="submit"
         :loading="submitting"
@@ -532,29 +525,12 @@ async function clearReasonFromUrl(): Promise<void> {
       </ElButton>
     </ElForm>
 
-    <!-- 其他登录方式占位区：当前后端只支持账号密码，点击统一提示未接入 -->
-    <section class="providers" aria-label="其他方式">
-      <!-- 分区标题：两侧用伪元素画出分隔线 -->
-      <p>其他方式</p>
-      <!-- 手机号验证码登录占位按钮：仅提示未接入，不发起任何请求 -->
-      <button type="button" class="phone" @click="explainProvider('手机号验证码')">
-        <span><img src="../assets/phone.svg" alt="" /></span>手机号验证码登录
-      </button>
-      <!-- Google 登录占位按钮：同样只提示未接入 -->
-      <button type="button" @click="explainProvider('Google')">
-        <img src="../assets/google.svg" alt="" />Google 登录
-      </button>
-      <!-- Apple ID 登录占位按钮：同样只提示未接入 -->
-      <button type="button" @click="explainProvider('Apple ID')">
-        <img src="../assets/apple.svg" alt="" />Apple ID 登录
-      </button>
-    </section>
     <!-- 底部链接插槽：提供「忘记密码」与「使用邀请码注册」两个次要入口 -->
     <template #links>
-      <a href="/forgot-password">忘记密码</a>
-      <a href="/register">使用邀请码注册</a>
+      <RouterLink to="/forgot-password">忘记密码</RouterLink>
+      <RouterLink to="/register">使用邀请码注册</RouterLink>
     </template>
-  </StaffAccess>
+  </AuthShell>
 </template>
 
 <style scoped>
@@ -571,75 +547,5 @@ async function clearReasonFromUrl(): Promise<void> {
 /* 门店下拉撑满整行宽度，与输入框视觉对齐 */
 .login-form__hotel {
   width: 100%;
-}
-
-/* 其他登录方式区：两列网格排布 Google / Apple 两个按钮 */
-.providers {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-}
-
-/* 分区标题与手机号按钮跨满整行，形成「标题 → 独占按钮 → 两列按钮」的层次 */
-.providers p,
-.phone {
-  grid-column: 1 / -1;
-}
-
-/* 分区标题：用 flex 居中文字，并在两侧留出画分隔线的空间 */
-.providers p {
-  display: flex;
-  color: var(--el-text-color-regular);
-  align-items: center;
-  gap: var(--space-3);
-  padding-inline: 10px;
-}
-
-/* 标题左右各一条 1px 细线，构成「—— 其他方式 ——」的分隔效果 */
-.providers p::before,
-.providers p::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: #e2e8f0;
-}
-
-/* 其他方式按钮：48px 高度 + 描边样式，与主按钮保持同一触控尺度但不抢视觉焦点 */
-.providers button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 4px;
-  font: inherit;
-  font-weight: 500;
-  border-radius: var(--radius-container);
-  border: 1px solid var(--el-border-color);
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-/* 手机号图标容器：固定 20×20 让图标与文字基线对齐 */
-.phone span {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-}
-
-/* 其他方式按钮悬停：主色描边 + 极浅主色底，给出明确的交互反馈 */
-.providers button:hover {
-  border-color: var(--color-brand);
-  background: var(--el-color-primary-light-9);
-}
-
-/* 超窄屏（≤360px）：两列按钮改为单列，避免文字被挤压换行 */
-@media (max-width: 360px) {
-  /* 单列堆叠，每个按钮独占一行 */
-  .providers {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

@@ -13,17 +13,8 @@
 // 引入 Vue 组合式 API：computed 派生标题、reactive 维护表单、ref 保存局部状态、watch 监听弹窗打开
 import { computed, reactive, ref, watch } from 'vue'
 // 引入 Element Plus 的表单、弹窗、输入、选择、开关等基础组件
-import {
-  ElButton,
-  ElDialog,
-  ElForm,
-  ElFormItem,
-  ElInput,
-  ElMessage,
-  ElOption,
-  ElSelect,
-  ElSwitch,
-} from 'element-plus'
+import { ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import FormDialog from '@/shared/FormDialog.vue'
 // 以类型方式引入表单实例与校验规则类型，仅用于编译期类型检查，不产生运行时依赖
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -217,15 +208,17 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <ElDialog
+  <FormDialog
     :model-value="props.visible"
     :title="title"
-    width="480px"
-    :close-on-click-modal="false"
+    size="sm"
+    :loading="submitting"
     @update:model-value="(value: boolean) => !value && close()"
+    @submit="submit"
   >
     <!-- 房间表单：绑定表单实例、数据模型与校验规则；submit 事件阻止默认刷新后走提交逻辑 -->
     <ElForm
+      class="ui-form"
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -271,33 +264,12 @@ async function submit(): Promise<void> {
       </ElFormItem>
 
       <!-- 业务说明：解释维修与启用两个状态对入住与历史记录的影响 -->
-      <p class="form-hint">维修中的房间不能办理入住；停用会保留历史记录。</p>
+      <p class="ui-form-hint">维修中的房间不能办理入住；停用会保留历史记录。</p>
 
       <!-- 整体错误提示：仅在有错误时渲染，role=alert 便于读屏立即播报 -->
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="ui-form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>
 
     <!-- 底部按钮插槽：取消与保存，保存按钮在提交中显示 loading -->
-    <template #footer>
-      <!-- 取消按钮：提交中禁用，点击走统一的关闭流程 -->
-      <ElButton :disabled="submitting" @click="close">取消</ElButton>
-      <!-- 保存按钮：主按钮样式，提交中显示 loading 并阻止重复点击 -->
-      <ElButton type="primary" :loading="submitting" @click="submit">保存</ElButton>
-    </template>
-  </ElDialog>
+  </FormDialog>
 </template>
-
-<style scoped>
-/* 表单辅助说明文字：弱化颜色与字号，与表单主体区分；底部留出间距避免贴住下个元素 */
-.form-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  margin-bottom: var(--space-2);
-}
-
-/* 表单整体错误文字：使用维修状态的告警色，字号与说明文字一致 */
-.form-error {
-  color: var(--color-status-maintenance);
-  font-size: var(--font-size-body-sm);
-}
-</style>

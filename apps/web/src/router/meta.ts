@@ -21,6 +21,8 @@ import 'vue-router'
 declare module 'vue-router' {
   // 扩充 RouteMeta 接口本身（vue-router 内置的 meta 类型就是它）
   interface RouteMeta {
+    /** 使用的场景主题：admin 为蓝色运营主题，public 为门户/认证暖色主题 */
+    surface?: 'admin' | 'public'
     /** 页面标题，用于侧栏与浏览器标题 */
     // 可选：根布局类路由可能不设标题，守卫里已做兜底
     title?: string

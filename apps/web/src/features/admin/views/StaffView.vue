@@ -12,27 +12,26 @@
 // 引入组合式 API：computed 派生权限与空态、onMounted 首屏加载、ref 保存状态、watch 监听分页
 import { computed, onMounted, ref, watch } from 'vue'
 // 按需引入 Element Plus 组件：按钮、空态、全局提示、确认框、分页、表格、表格列、标签
-import {
-  ElButton,
-  ElEmpty,
-  ElMessage,
-  ElMessageBox,
-  ElPagination,
-  ElTable,
-  ElTableColumn,
-  ElTag,
-} from 'element-plus'
+import { ElButton, ElEmpty, ElMessage, ElTable, ElTableColumn } from 'element-plus'
 
 // 权限相关工具：角色中文名映射、角色层级比较（能否维护某角色）、功能权限判定
 import { ROLE_LABELS, canManageRole, hasPermission } from '@/features/auth/permissions'
 // 读取当前登录用户，用于取出角色做权限与层级判断
 import { currentUser } from '@/features/auth/session'
-// 通用异步区块：统一承载加载中/错误重试/空态，员工表与邀请码表各用一份
+// 通用异步区块：邀请码区独立加载/错误/空态
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头与数据表格卡片：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
+// 启用状态统一徽标
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { enabledBadge } from '@/shared/status'
 // 剪贴板工具：带降级策略地复制邀请码，返回是否复制成功
 import { copyToClipboard } from '@/shared/clipboard'
 // 统一失败描述：把异常转成可直接展示的中文提示
 import { describeSubmitFailure } from '@/shared/form-errors'
+// 统一二次确认出口：取消返回 false
+import { confirmAction } from '@/shared/feedback'
 // 日期时间格式化：邀请码过期时间按门店时区展示，避免时区误解
 import { formatDateTime } from '@/shared/hotel-date'
 // 管理端 API：员工分页列表、未使用邀请码列表、更新员工（本例用于停用）
@@ -199,17 +198,12 @@ async function handleInviteCreated(): Promise<void> {
 // 停用员工账号：二次确认（强调会话立即失效）后调用后端把 enabled 置为 false
 async function disable(row: Staff): Promise<void> {
   // 二次确认：停用属于不可逆影响登录的操作，必须让用户明确知悉后果
-  try {
-    // 弹窗文案说明「会话立即失效」与「历史记录保留」，降低误操作焦虑
-    await ElMessageBox.confirm(
-      `停用后账号 ${row.username} 的所有会话会立即失效，该员工无法再登录。历史记录会保留。确认停用？`,
-      '停用员工账号',
-      { confirmButtonText: '确认停用', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    // 用户取消或关闭弹窗：直接返回，不发请求
-    return
-  }
+  const confirmed = await confirmAction(
+    `停用后账号 ${row.username} 的所有会话会立即失效，该员工无法再登录。历史记录会保留。确认停用？`,
+    { title: '停用员工账号', confirmText: '确认停用', cancelText: '取消', type: 'warning' },
+  )
+  // 用户取消或关闭弹窗：直接返回，不发请求
+  if (!confirmed) return
 
   // 记录正在停用的员工 id，令该行按钮进入 loading
   disablingId.value = row.id
@@ -261,113 +255,85 @@ const invitesEmpty = computed(
 
 <template>
   <section class="staff">
-    <!-- 页面头部：左侧标题说明，右侧工具栏按钮 -->
-    <header class="staff__header">
-      <!-- 标题与副标题容器 -->
-      <div>
-        <!-- 页面标题：与左侧导航「员工」菜单对应 -->
-        <h2 class="staff__title">员工</h2>
-        <!-- 页面说明：提示停用会立刻使会话失效，属于高风险操作 -->
-        <p class="staff__hint">维护员工账号与角色；停用会立即失效该员工的会话。</p>
-      </div>
-      <!-- 工具栏：邀请码入口按 staff:manage 权限显示，新建员工对所有可见本页的角色开放 -->
-      <div class="staff__toolbar">
-        <!-- 生成邀请码：仅具备 staff:manage 时可见，打开签发弹窗 -->
+    <!-- 页面头：唯一 h1、说明与操作区 -->
+    <PageHeader title="员工" hint="维护员工账号与角色；停用会立即失效该员工的会话。">
+      <template #actions>
         <ElButton v-if="canInvite" @click="inviteDialogVisible = true">生成邀请码</ElButton>
-        <!-- 新建员工：主操作按钮，打开空白员工表单 -->
         <ElButton type="primary" @click="openCreate">新建员工</ElButton>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
-    <!-- 员工表卡片：统一卡片容器，内部为异步区块 -->
-    <div class="surface-card staff__body">
-      <!-- 异步区块：统一处理加载中/错误重试/空态，正常时渲染员工表与分页 -->
-      <AsyncSection
-        :loading="loading"
-        :error="loadError"
-        :empty="isEmpty"
-        empty-text="还没有员工账号"
-        :on-retry="load"
-      >
-        <!-- 表格横向滚动容器：窄屏可左右滑动 -->
-        <div class="staff__table-wrap">
-          <!-- 员工表格：row-key 用 id，stripe 斑马纹，auto 布局自适应列宽 -->
-          <ElTable :data="items" row-key="id" stripe table-layout="auto">
-            <!-- 账号列：登录用户名，门店内唯一 -->
-            <ElTableColumn prop="username" label="账号" min-width="130" />
-            <!-- 姓名列：展示用姓名，用于排班表与操作记录可读性 -->
-            <ElTableColumn prop="displayName" label="姓名" min-width="110" />
-            <!-- 角色列：后端返回角色枚举，需要经 ROLE_LABELS 翻译成中文名 -->
-            <ElTableColumn label="角色" min-width="120">
-              <!-- 自定义单元格：row.role 索引角色中文名映射 -->
-              <template #default="{ row }">{{ ROLE_LABELS[row.role as Staff['role']] }}</template>
-            </ElTableColumn>
-            <!-- 启用列：停用账号无法登录，但历史数据保留 -->
-            <ElTableColumn label="启用" min-width="90">
-              <!-- 自定义单元格：按 enabled 展示启用/停用标签 -->
-              <template #default="{ row }">
-                <!-- 启用状态标签：启用为绿色（可登录）、停用为灰色（会话已失效） -->
-                <ElTag :type="row.enabled ? 'success' : 'info'" disable-transitions>
-                  {{ row.enabled ? '已启用' : '已停用' }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 操作列：始终展示，但行内按钮按「能否维护该角色」逐行判断 -->
-            <ElTableColumn label="操作" min-width="180">
-              <!-- 自定义单元格：渲染编辑/停用按钮，或提示无权维护 -->
-              <template #default="{ row }">
-                <!-- 行内操作容器：横向排列，窄屏可换行 -->
-                <div class="staff__actions">
-                  <!-- 编辑按钮：仅当当前账号角色可维护目标角色时出现 -->
-                  <ElButton
-                    v-if="canEdit(row as Staff)"
-                    size="small"
-                    text
-                    type="primary"
-                    :aria-label="`编辑员工 ${row.displayName}`"
-                    @click="openEdit(row as Staff)"
-                  >
-                    编辑
-                  </ElButton>
-                  <!-- 停用按钮：需同时满足可维护且当前为启用状态（已停用无需再停用） -->
-                  <ElButton
-                    v-if="canEdit(row as Staff) && row.enabled"
-                    size="small"
-                    text
-                    type="danger"
-                    :loading="disablingId === row.id"
-                    :aria-label="`停用员工 ${row.displayName}`"
-                    @click="disable(row as Staff)"
-                  >
-                    停用
-                  </ElButton>
-                  <!-- 无权维护提示：取代按钮展示，明确告知用户为什么没有操作入口 -->
-                  <span v-if="!canEdit(row as Staff)" class="staff__muted">无权维护</span>
-                </div>
-              </template>
-            </ElTableColumn>
-            <!-- 表格自身空态 -->
-            <template #empty>
-              <!-- 表格空态：没有员工账号时展示占位说明 -->
-              <ElEmpty description="没有员工" />
-            </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页容器：右对齐 -->
-        <div class="staff__pagination">
-          <!-- 分页器：双向绑定页码与页大小，total 来自后端 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
-    </div>
+    <!-- 员工表：共享数据表格卡片 -->
+    <DataTableCard
+      v-model:page="page"
+      v-model:page-size="pageSize"
+      :loading="loading"
+      :error="loadError"
+      :empty="isEmpty"
+      empty-text="还没有员工账号"
+      :total="total"
+      :on-retry="load"
+    >
+      <!-- 员工表格：row-key 用 id，stripe 斑马纹，auto 布局自适应列宽 -->
+      <ElTable :data="items" row-key="id" stripe table-layout="auto">
+        <!-- 账号列：登录用户名，门店内唯一 -->
+        <ElTableColumn prop="username" label="账号" min-width="130" />
+        <!-- 姓名列：展示用姓名，用于排班表与操作记录可读性 -->
+        <ElTableColumn prop="displayName" label="姓名" min-width="110" />
+        <!-- 角色列：后端返回角色枚举，需要经 ROLE_LABELS 翻译成中文名 -->
+        <ElTableColumn label="角色" min-width="120">
+          <!-- 自定义单元格：row.role 索引角色中文名映射 -->
+          <template #default="{ row }">{{ ROLE_LABELS[row.role as Staff['role']] }}</template>
+        </ElTableColumn>
+        <!-- 启用列：停用账号无法登录，但历史数据保留 -->
+        <ElTableColumn label="启用" min-width="90">
+          <!-- 自定义单元格：按 enabled 展示启用/停用标签 -->
+          <template #default="{ row }">
+            <!-- 启用状态标签：启用为绿色（可登录）、停用为灰色（会话已失效） -->
+            <StatusBadge v-bind="enabledBadge(row.enabled)" />
+          </template>
+        </ElTableColumn>
+        <!-- 操作列：始终展示，但行内按钮按「能否维护该角色」逐行判断 -->
+        <ElTableColumn label="操作" min-width="180">
+          <!-- 自定义单元格：渲染编辑/停用按钮，或提示无权维护 -->
+          <template #default="{ row }">
+            <!-- 行内操作容器：横向排列，窄屏可换行 -->
+            <div class="staff__actions">
+              <!-- 编辑按钮：仅当当前账号角色可维护目标角色时出现 -->
+              <ElButton
+                v-if="canEdit(row as Staff)"
+                size="small"
+                text
+                type="primary"
+                :aria-label="`编辑员工 ${row.displayName}`"
+                @click="openEdit(row as Staff)"
+              >
+                编辑
+              </ElButton>
+              <!-- 停用按钮：需同时满足可维护且当前为启用状态（已停用无需再停用） -->
+              <ElButton
+                v-if="canEdit(row as Staff) && row.enabled"
+                size="small"
+                text
+                type="danger"
+                :loading="disablingId === row.id"
+                :aria-label="`停用员工 ${row.displayName}`"
+                @click="disable(row as Staff)"
+              >
+                停用
+              </ElButton>
+              <!-- 无权维护提示：取代按钮展示，明确告知用户为什么没有操作入口 -->
+              <span v-if="!canEdit(row as Staff)" class="staff__muted">无权维护</span>
+            </div>
+          </template>
+        </ElTableColumn>
+        <!-- 表格自身空态 -->
+        <template #empty>
+          <!-- 表格空态：没有员工账号时展示占位说明 -->
+          <ElEmpty description="没有员工" />
+        </template>
+      </ElTable>
+    </DataTableCard>
 
     <!-- 员工表单弹窗：staff 为 null 时新建（密码必填）、有值时编辑（密码选填） -->
     <StaffFormDialog
@@ -409,7 +375,6 @@ const invitesEmpty = computed(
         :error="invitesError"
         :empty="invitesEmpty"
         empty-text="没有未使用的邀请码"
-        empty-illustration
         :on-retry="loadInvites"
       >
         <!-- 表格横向滚动容器 -->
@@ -465,27 +430,6 @@ const invitesEmpty = computed(
   gap: var(--space-4);
 }
 
-/* 页面头部：标题区与工具栏左右分布，窄屏自动换行 */
-.staff__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-/* 页面主标题字号：与其它管理页保持一致 */
-.staff__title {
-  font-size: var(--font-size-title);
-}
-
-/* 工具栏按钮组：横向排列并允许换行 */
-.staff__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 /* 邀请码区块卡片：统一内边距，纵向排列头部与表格 */
 .staff__invites {
   padding: var(--space-4);
@@ -520,14 +464,6 @@ const invitesEmpty = computed(
   font-size: var(--font-size-body-sm);
 }
 
-/* 员工表卡片内容区：统一内边距，纵向排列表格与分页 */
-.staff__body {
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
 /* 表格容器：占满宽度，列较多时横向滚动 */
 .staff__table-wrap {
   width: 100%;
@@ -540,12 +476,6 @@ const invitesEmpty = computed(
   gap: var(--space-1);
   flex-wrap: wrap;
   align-items: center;
-}
-
-/* 分页容器：右对齐 */
-.staff__pagination {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* 无权维护提示：弱化样式，表明这是说明性文本而非可点击按钮 */

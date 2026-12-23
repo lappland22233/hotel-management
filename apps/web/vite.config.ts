@@ -15,6 +15,8 @@ import { fileURLToPath, URL } from 'node:url'
 
 // Vue 官方 Vite 插件，负责编译 .vue 单文件组件
 import vue from '@vitejs/plugin-vue'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 // Vite 的 loadEnv：按当前 mode 加载 .env 系列文件中的环境变量
 import { loadEnv } from 'vite'
 // 从 vitest/config 导入 defineConfig（同时兼容 Vite 与 Vitest 的配置类型，可写 test 字段）
@@ -26,18 +28,30 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   // 返回实际生效的配置对象
   return {
-    // 注册插件：vue() 提供 .vue 解析、<script setup> 编译等能力
-    plugins: [vue()],
+    // 注册插件：Vue 编译 + Element Plus 模板组件与样式按需引入
+    plugins: [
+      vue(),
+      Components({
+        resolvers: [ElementPlusResolver({ importStyle: 'css' })],
+        dts: false,
+      }),
+    ],
     // 模块解析配置
     resolve: {
       // 路径别名表：别名 -> 绝对路径
       alias: {
         // '@' 映射到 apps/web/src，所有业务代码都可写 '@/shared/xxx' 这类稳定引用
         '@': fileURLToPath(new URL('./src', import.meta.url)),
+        // 仓库根 contracts：前后端共用的枚举、文案与 DTO 类型
+        '@contracts': fileURLToPath(new URL('../../contracts', import.meta.url)),
       },
     },
     // 开发服务器（npm run dev）配置
     server: {
+      // 允许 Vite 读取项目根之外的 contracts/ 目录（开发服务器与测试）
+      fs: {
+        allow: [fileURLToPath(new URL('../..', import.meta.url))],
+      },
       // 联调时由 Vite 代理到后端，避免跨域
       proxy: {
         // 所有以 /api 开头的请求走代理规则
@@ -55,17 +69,13 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         // 产物输出相关配置
         output: {
-          // 拆分体积较大的依赖，避免单一超大包
+          // Vue 运行时与路由合并为 vendor；Element Plus 交由 Rollup 按需拆分
           manualChunks: {
-            // Vue 运行时与路由合成一个 vendor 包：两者版本强相关，且都在首屏加载，合并可减少请求数
             'vue-vendor': ['vue', 'vue-router'],
-            // 组件库单独成包：体积最大且升级频率独立，便于长期缓存
-            'element-plus': ['element-plus'],
           },
         },
       },
-      // 单个 chunk 体积告警阈值提升到 800KB：组件库分包后仍会偏大，按默认 500KB 会持续产生噪音告警
-      chunkSizeWarningLimit: 800,
+      // 组件库按需后使用默认 500KB 告警线，不再通过抬高阈值掩盖体积问题
     },
     // Vitest 单元测试配置
     test: {

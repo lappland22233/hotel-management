@@ -16,13 +16,38 @@
  */
 // 只导入角色类型（类型导入，运行时无开销），DTO 里角色字段直接复用 StaffRole
 import type { StaffRole } from './roles.ts'
+import type { CleaningStatus, ReservationStatus, RoomStatus } from '../../../../../contracts/domain.ts'
+// DTO 类型统一来自仓库根 contracts/，服务端在此再导出以保持既有引用路径
+import type {
+  AdminRoomType,
+  AuditLog,
+  ExchangeRate,
+  Hotel,
+  Invite,
+  PublicRoomType,
+  Reservation,
+  ReservationSummary,
+  Room,
+  RoomStatusItem,
+  Staff,
+} from '../../../../../contracts/types.ts'
 
-// 清洁状态：客房是否待打扫；与「房间状态」区分开，它是独立的运营维度
-export type CleaningStatus = 'clean' | 'needs_cleaning'
-// 房间状态（房态看板展示值）：由 enabled / maintenance / cleaning_status 及当日预订推导
-export type RoomStatus = 'available' | 'reserved' | 'occupied' | 'needs_cleaning' | 'maintenance'
-// 预订状态机：已预订 → 已入住 → 已退房；任一步都可取消（已入住也可提前退房）
-export type ReservationStatus = 'reserved' | 'checked_in' | 'checked_out' | 'cancelled'
+export type {
+  AdminRoomType,
+  AuditLog,
+  CleaningStatus,
+  ExchangeRate,
+  Hotel,
+  Invite,
+  PublicRoomType,
+  Reservation,
+  ReservationStatus,
+  ReservationSummary,
+  Room,
+  RoomStatus,
+  RoomStatusItem,
+  Staff,
+}
 
 // 房型数据库行：与 room_types 表列一一对应，snake_case，数值列均为 0/1 或整数分
 export interface RoomTypeRow {
@@ -126,128 +151,12 @@ export interface StaffRow {
   hotel_id: string
 }
 
-// 门户公开房型 DTO：只含对外可公开的字段，不含 enabled / hotel_id 等内部信息
-export interface PublicRoomType {
-  // 房型主键
-  id: string
-  // 房型名称
-  name: string
-  // 房型描述
-  description: string
-  // 床型
-  bedType: string
-  // 最大可住人数
-  capacity: number
-  // 设施清单（已由 JSON 文本还原为字符串数组）
-  amenities: string[]
-  // 图片 URL 清单（已还原为数组）
-  imageUrls: string[]
-  // 每晚价格（分）
-  nightlyRateCents: number
-  // 计价币种
-  currency: string
-  // 是否可售：仅在请求带了入住/离店日期时才有值；未带日期则不输出该字段
-  available?: boolean
-}
 
-// 后台房型 DTO：在公开字段基础上增加上架状态，后台需要据此做上下架操作
-export interface AdminRoomType extends PublicRoomType {
-  // 是否已上架（真实的 boolean，由 0/1 转换而来）
-  enabled: boolean
-}
 
-// 房间 DTO：对外暴露房号与状态，隐藏 hotel_id（门店信息由会话上下文决定）
-export interface Room {
-  // 房间主键
-  id: string
-  // 房号
-  roomNumber: string
-  // 所属房型
-  roomTypeId: string
-  // 楼层
-  floor: string
-  // 是否启用（真实布尔）
-  enabled: boolean
-  // 是否维修中（真实布尔）
-  maintenance: boolean
-  // 清洁状态
-  cleaningStatus: CleaningStatus
-}
 
-// 预订摘要 DTO：列表接口使用，故意不含联系电话与入住/退房操作人，减少不必要的信息暴露
-export interface ReservationSummary {
-  // 预订主键
-  id: string
-  // 房型
-  roomTypeId: string
-  // 计划入住日
-  checkinDate: string
-  // 计划离店日
-  checkoutDate: string
-  // 入住人数
-  guestCount: number
-  // 联系人姓名
-  contactName: string
-  // 预订状态
-  status: ReservationStatus
-  // 已分配房间（可能为 null）
-  roomId: string | null
-  // 创建时间
-  createdAt: string
-  // 更新时间
-  updatedAt: string
-}
 
-// 预订详情 DTO：在摘要基础上补充联系方式与入住/退房留痕，供后台详情页使用
-export interface Reservation extends ReservationSummary {
-  // 联系电话（详情才返回）
-  contactPhone: string
-  // 实际入住时间戳
-  checkedInAt: string | null
-  /**
-   * 实际入住日期（门店时区 `YYYY-MM-DD`）。提前入住时它早于 `checkinDate`，
-   * 房态看板与库存占用都从这里起算，不随查询日期移动。
-   */
-  // 实际入住日：库存占用窗口起点，提前入住时为具体日期，未入住为 null
-  checkedInDate: string | null
-  // 办理入住的员工 ID
-  checkedInBy: string | null
-  // 实际退房时间戳
-  checkedOutAt: string | null
-  // 办理退房的员工 ID
-  checkedOutBy: string | null
-}
 
-// 员工 DTO：账号/姓名/岗位/启用状态/所属门店；永不包含密码哈希
-export interface Staff {
-  // 员工主键
-  id: string
-  // 登录账号
-  username: string
-  // 显示姓名
-  displayName: string
-  // 岗位（决定权限码集合）
-  role: StaffRole
-  // 是否启用（真实布尔）
-  enabled: boolean
-  /** 员工所属门店；普通员工的全部数据访问都限定为该门店。 */
-  // 门店 ID：前端据此显示门店名，并作为默认数据范围
-  hotelId: string
-}
 
-// 房态看板条目 DTO：房间维度 + 推导出的状态，供前台一屏查看所有房间
-export interface RoomStatusItem {
-  // 房间主键
-  roomId: string
-  // 房号
-  roomNumber: string
-  // 所属房型
-  roomTypeId: string
-  // 楼层
-  floor: string
-  // 当日状态：空闲 / 已预订 / 在住 / 待打扫 / 维修
-  status: RoomStatus
-}
 
 // 审计日志数据库行：由中间件写入，记录「谁在什么门店、用什么方法、访问了哪个资源、结果如何」
 export interface AuditLogRow {
@@ -279,35 +188,6 @@ export interface AuditLogRow {
   hotel_id: string
 }
 
-// 审计日志 DTO：camelCase + detail 已由 JSON 文本还原为对象，便于前端直接渲染
-export interface AuditLog {
-  // 日志主键
-  id: string
-  // 操作人 ID
-  actorId: string
-  // 操作人账号
-  actorUsername: string
-  // 操作人岗位
-  actorRole: StaffRole
-  // 动作名
-  action: string
-  // 资源类型
-  resourceType: string
-  // 资源 ID
-  resourceId: string | null
-  // HTTP 方法
-  method: string
-  // 请求路径
-  path: string
-  // 响应状态码
-  statusCode: number
-  // 明细（已解析为对象；无法解析时为 null）
-  detail: Record<string, unknown> | null
-  // 记录时间
-  createdAt: string
-  // 发生门店
-  hotelId: string
-}
 
 /** 门店参数，与 API.md 的 `Hotel` 一致。 */
 // 门店数据库行：time_zone 决定「今天」的判定（见 availability.hotelToday），
@@ -331,32 +211,7 @@ export interface HotelRow {
   updated_at: string
 }
 
-// 门店 DTO：camelCase + 真实布尔；created_at / updated_at 不对外暴露
-export interface Hotel {
-  // 门店主键
-  id: string
-  // 门店名称
-  name: string
-  // 门店地址
-  address: string
-  // IANA 时区
-  timeZone: string
-  // 默认计价币种
-  currency: string
-  // 是否启用
-  enabled: boolean
-}
 
-/** 汇率：`ratePerCny` 为 1 CNY 可兑换的目标币数量。 */
-// 汇率 DTO：面向前端的小数形式（库里按百万分之一整数存储，避免浮点误差）
-export interface ExchangeRate {
-  // 目标币种（三字母大写）
-  currency: string
-  // 1 CNY 可兑换的目标币数量（小数，最多 6 位）
-  ratePerCny: number
-  // 最后更新时间
-  updatedAt: string
-}
 
 // 汇率数据库行：rate_micro 为「1 CNY = N 个目标币」乘以 1e6 后的整数
 export interface ExchangeRateRow {
@@ -387,19 +242,6 @@ export interface InviteRow {
   created_at: string
 }
 
-// 邀请码 DTO：不暴露 used_at / created_by，前端只需展示码、角色、门店与有效期
-export interface Invite {
-  // 邀请码
-  code: string
-  // 目标岗位
-  role: StaffRole
-  // 目标门店
-  hotelId: string
-  // 过期时间
-  expiresAt: string
-  // 创建时间
-  createdAt: string
-}
 
 /** 把 JSON 文本列还原为字符串数组；脏数据按空数组处理。 */
 // 解析 JSON 数组文本列（amenities / image_urls）：任何异常都退化为空数组，

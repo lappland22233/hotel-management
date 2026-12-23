@@ -53,11 +53,11 @@ describe('DonutChart', () => {
           { label: '可用', value: 0, color: 'var(--color-status-available)' },
           // 维修中 0 间
           { label: '维修中', value: 0, color: 'var(--color-status-maintenance)' },
-        // 结束分段数组
+          // 结束分段数组
         ],
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 断言：不绘制 svg，因为各段占比无意义（总和为 0 会除零）
@@ -80,11 +80,11 @@ describe('DonutChart', () => {
         centerValue: '5',
         // aria-label 描述整体含义
         ariaLabel: '房态分布环形图：可用 5 间',
-      // 结束分段
+        // 结束分段
       },
-    // 结束 props
+      // 结束 props
     })
-// 结束挂载
+    // 结束挂载
 
     // 取出所有分段圆环
     const circles = wrapper.findAll('.donut-chart__segment')
@@ -118,13 +118,13 @@ describe('DonutChart', () => {
           { label: '已预订', value: 2, color: 'blue' },
           // 结束分段数组
           { label: '入住中', value: 1, color: 'purple' },
-        // 结束 props
+          // 结束 props
         ],
         // aria-label 手工描述各段数量
         ariaLabel: '环形图：可用 1、已预订 2、入住中 1',
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 取出所有分段圆环
@@ -133,10 +133,11 @@ describe('DonutChart', () => {
     expect(circles).toHaveLength(3)
 
     // 把每段的 stroke-dasharray 第一个数字（虚线长度）解析出来
-    const dashes = circles.map((circle) =>
-      // dasharray 形如「长度 间隔」，只取第一段长度
-      Number(circle.attributes('stroke-dasharray')?.split(' ')[0] ?? 0),
-    // 结束解析
+    const dashes = circles.map(
+      (circle) =>
+        // dasharray 形如「长度 间隔」，只取第一段长度
+        Number(circle.attributes('stroke-dasharray')?.split(' ')[0] ?? 0),
+      // 结束解析
     )
     // 占比 1/4、2/4、1/4
     // 占比 1/4、2/4、1/4
@@ -169,9 +170,9 @@ describe('DonutChart', () => {
           { label: '可用', value: 3, color: 'red' },
           // 结束分段数组
           { label: '待清洁', value: 2, color: 'orange' },
-        // 结束 props
+          // 结束 props
         ],
-      // 结束挂载
+        // 结束挂载
       },
     })
 
@@ -187,30 +188,22 @@ describe('DonutChart', () => {
     expect(wrapper.find('title').text()).toBe(label)
   })
 
-  // 用例：点击分段抛出 select 事件，供上层联动筛选
-  it('点击分段抛出 select，供热例联动', async () => {
-    // 挂载组件，两个分段
+  // 用例：SVG 分片不提供鼠标专属点击，筛选入口由上层可键盘聚焦的图例按钮承担
+  it('分片不自带点击交互，交互由上层图例承担', async () => {
     const wrapper = mount(DonutChart, {
-      // 构造两段数据
       props: {
-        // 可用 1 间
         segments: [
-          // 维修中 1 间
           { label: '可用', value: 1, color: 'red' },
-          // 结束分段数组
           { label: '维修中', value: 1, color: 'gray' },
-        // 结束 props
         ],
-        // aria-label 描述两段
         ariaLabel: '环形图：可用 1、维修中 1',
-      // 结束 props
       },
-    // 结束挂载
     })
 
-    // 点击第 2 段（维修中），模拟用户点击扇区
-    await wrapper.findAll('.donut-chart__segment')[1]?.trigger('click')
-    // 断言：抛出 select 事件且参数为「维修中」，上层据此切换筛选条件
-    expect(wrapper.emitted('select')).toEqual([['维修中']])
+    const segment = wrapper.findAll('.donut-chart__segment')[1]
+    expect(segment?.attributes('role')).toBeUndefined()
+    expect(segment?.attributes('tabindex')).toBeUndefined()
+    await segment?.trigger('click')
+    expect(wrapper.emitted('select')).toBeUndefined()
   })
 })

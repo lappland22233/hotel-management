@@ -39,11 +39,11 @@ describe('requestJson', () => {
             { code: ErrorCode.ROOM_UNAVAILABLE, message: '房间待清洁' },
             // 结束 Response.json 的参数
             { status: 409 },
-          // 结束 mockResolvedValue
+            // 结束 mockResolvedValue
           ),
-        // 结束 vi.fn 调用链
+          // 结束 vi.fn 调用链
         ),
-    // 结束 stubGlobal（此后 window.fetch 即桩函数）
+      // 结束 stubGlobal（此后 window.fetch 即桩函数）
     )
 
     // 断言：requestJson 以 rejection 形式抛出错误对象
@@ -94,17 +94,15 @@ describe('requestJson', () => {
       // 构造桩函数
       'fetch',
       // 固定返回同一个 429 响应
-      vi
-        .fn()
-        .mockResolvedValue(
-          // 构造 429 JSON 错误体
-          Response.json(
-            // 错误体给出限流业务码与简要提示
-            { code: ErrorCode.RATE_LIMITED, message: '请求频繁' },
-            // 响应头用 HTTP 日期格式（Fri, 08 Jan 2027 10:00:15 GMT），比 now 晚 15 秒
-            { status: 429, headers: { 'Retry-After': 'Fri, 08 Jan 2027 10:00:15 GMT' } },
-          ),
+      vi.fn().mockResolvedValue(
+        // 构造 429 JSON 错误体
+        Response.json(
+          // 错误体给出限流业务码与简要提示
+          { code: ErrorCode.RATE_LIMITED, message: '请求频繁' },
+          // 响应头用 HTTP 日期格式（Fri, 08 Jan 2027 10:00:15 GMT），比 now 晚 15 秒
+          { status: 429, headers: { 'Retry-After': 'Fri, 08 Jan 2027 10:00:15 GMT' } },
         ),
+      ),
     )
 
     // 断言：抛出限流错误
@@ -133,9 +131,9 @@ describe('requestJson', () => {
         method: 'POST',
         // 按接口约定附加 CSRF 令牌头，防止跨站请求伪造
         headers: { 'X-CSRF-Token': 'example-csrf-token' },
-      // 结束参数对象
+        // 结束参数对象
       }),
-    // 断言：resolve 值为 undefined，说明 204 不会被当成 JSON 解析失败
+      // 断言：resolve 值为 undefined，说明 204 不会被当成 JSON 解析失败
     ).resolves.toBeUndefined()
     // 取出桩函数收到的第一个请求参数元组 [url, init]
     const [request] = fetchStub.mock.calls
@@ -150,7 +148,7 @@ describe('requestJson', () => {
       method: 'POST',
       // body 传对象，客户端应自动序列化并设置 Content-Type
       body: { username: 'demo', password: 'example-password' },
-    // 结束参数对象
+      // 结束参数对象
     })
     // 取出第二次请求的 init
     const [, loginRequest] = fetchStub.mock.calls

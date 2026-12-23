@@ -77,7 +77,7 @@ vi.mock('../api/admin-api', () => ({
   updateStaff: vi.fn(),
   // 审计日志
   fetchAuditLogs: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // mock 会话模块，当前用户角色由 sessionMock 动态给出
@@ -94,7 +94,7 @@ vi.mock('@/features/auth/session', () => ({
     role: sessionMock.role,
     // 所属门店
     hotelId: 'h1',
-  // 结束用户对象
+    // 结束用户对象
   }),
   // CSRF 令牌
   currentCsrfToken: () => 'csrf',
@@ -108,7 +108,7 @@ vi.mock('@/features/auth/session', () => ({
   logout: vi.fn(),
   // 重置会话
   resetSession: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -135,7 +135,7 @@ const roomType = {
   currency: 'CNY',
   // 上架状态
   enabled: true,
-// 结束夹具
+  // 结束夹具
 }
 
 // 每个用例前重置列表 mock 与角色
@@ -144,14 +144,14 @@ beforeEach(() => {
   fetchRoomTypes.mockReset()
   // 默认角色为经理（拥有 roomType:manage）
   sessionMock.role = 'manager'
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清空 mock 调用记录
 afterEach(() => {
   // 清空调用记录但保留实现
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：RoomTypesView 的渲染与权限
@@ -166,9 +166,9 @@ describe('RoomTypesView', () => {
       new Promise((done) => {
         // 保存 resolve
         resolve = done
-      // 结束 Promise 构造
+        // 结束 Promise 构造
       }),
-    // 结束 mockReturnValue
+      // 结束 mockReturnValue
     )
 
     // 挂载页面
@@ -189,7 +189,7 @@ describe('RoomTypesView', () => {
     expect(wrapper.text()).toContain('高级大床房')
     // 断言：展示格式化后的参考价 ¥680.00，说明金额按分转元展示
     expect(wrapper.text()).toContain('¥680.00')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：失败时显示「请求失败」并可重试
@@ -198,7 +198,7 @@ describe('RoomTypesView', () => {
     fetchRoomTypes.mockRejectedValueOnce(
       // 构造 ApiError 网络错误，文案为真实提示
       new ApiError({ code: ErrorCode.NETWORK_ERROR, message: '网络不可用，请稍后重试' }),
-    // 结束错误构造
+      // 结束错误构造
     )
 
     // 挂载页面
@@ -227,7 +227,7 @@ describe('RoomTypesView', () => {
     expect(wrapper.text()).toContain('高级大床房')
     // 断言：接口共被调用 2 次（首次失败 + 重试）
     expect(fetchRoomTypes).toHaveBeenCalledTimes(2)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：空结果时显示空态文案
@@ -241,7 +241,7 @@ describe('RoomTypesView', () => {
 
     // 断言：展示空态文案「还没有房型」，引导用户新建
     expect(wrapper.text()).toContain('还没有房型')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：经理可见新建房型按钮
@@ -255,7 +255,7 @@ describe('RoomTypesView', () => {
 
     // 断言：出现「新建房型」入口
     expect(wrapper.text()).toContain('新建房型')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：有 roomType:manage 时可见「导入 CSV」与「导出 CSV」
@@ -271,7 +271,7 @@ describe('RoomTypesView', () => {
     expect(wrapper.text()).toContain('导入 CSV')
     // 断言：导出入口可见
     expect(wrapper.text()).toContain('导出 CSV')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：只有 roomType:view 时隐藏「导入 CSV」，仍可导出
@@ -291,7 +291,7 @@ describe('RoomTypesView', () => {
     expect(wrapper.text()).not.toContain('新建房型')
     // 断言：仍保留「导出 CSV」，导出属于只读能力
     expect(wrapper.text()).toContain('导出 CSV')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

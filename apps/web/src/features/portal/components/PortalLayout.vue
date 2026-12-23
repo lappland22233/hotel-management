@@ -60,8 +60,8 @@ const isActive = computed(() => (name: string) => route.name === name)
           >
             {{ item.label }}
           </RouterLink>
-          <!-- 员工登录入口：顾客门户与后台的分界，用 <a> 做整页跳转，视觉上做成胶囊按钮 -->
-          <a class="portal-nav__link portal-nav__login" href="/login">员工登录</a>
+          <!-- 员工登录入口：站内路由跳转，避免整页刷新；视觉上做成胶囊按钮 -->
+          <RouterLink class="portal-nav__link portal-nav__login" to="/login">员工登录</RouterLink>
         </nav>
       </div>
     </header>
@@ -100,76 +100,12 @@ const isActive = computed(() => (name: string) => route.name === name)
 <style scoped>
 /* 门户根容器：定义门户专属设计令牌（配色/字体/圆角/阴影）并覆盖该范围内的 Element Plus 主题变量 */
 .portal-layout {
-  /* 门户专属设计令牌：与认证页「伊德菲尔特酒店」视觉统一 */
-  /* 主文字色：深棕近黑，替代纯黑以配合复古纸感 */
-  --portal-ink: #24191e;
-  /* 次级文字色：正文用，比主色浅一档但仍保证对比度 */
-  --portal-ink-soft: #4a3a36;
-  /* 弱化文字色：说明、单位等辅助信息 */
-  --portal-muted: #7a6a5f;
-  /* 页面纸色：当前版本用纯白作为大面积背景 */
-  --portal-paper: #ffffff;
-  /* 卡片/浮层表面色：也为白色，与纸底区分靠边框与阴影 */
-  --portal-surface: #ffffff;
-  /* 常规分隔线：暖米色，比灰线更贴合复古调性 */
-  --portal-line: #e4d6c0;
-  /* 强分隔线/描边：用于需要更明显边界的边框与按钮 */
-  --portal-line-strong: #cdb593;
-  /* 黄铜金主色：强调、价格、当前页下划线 */
-  --portal-gold: #a87833;
-  /* 浅黄铜金：渐变装饰线与暗底上的高光 */
-  --portal-gold-soft: #ddb482;
-  /* 墨绿主色：主要按钮与悬停强调，呼应屋顶配色 */
-  --portal-green: #2f4a3c;
-  /* 深墨绿：悬停加深或需要更强对比时使用 */
-  --portal-green-dark: #243a2f;
-  /* 酒红点缀色：用于「无房」等需要警示但不刺眼的场景 */
-  --portal-wine: #7c3a32;
-  /* 衬线字体栈：标题与价格的复古排版，优先思源宋体等中文衬线 */
-  --portal-serif: 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', STSong, SimSun, serif;
-  /* 卡片阴影：暖色低透明度投影，避免生硬的纯黑阴影 */
-  --portal-shadow: 0 16px 40px rgb(36 25 30 / 10%);
-  /* 大圆角：卡片、弹层统一使用 */
-  --portal-radius: 12px;
-  /* 小圆角：输入框、内嵌小块使用 */
-  --portal-radius-sm: 8px;
-
-  /* 门户内的 Element Plus 主题（墨绿主色，暖色边框） */
-  /* Element 主色：改为墨绿，让日期选择器等组件的强调色融入门户 */
-  --el-color-primary: #2f4a3c;
-  /* 主色 light-3：悬停等较轻状态 */
-  --el-color-primary-light-3: #4d6b5a;
-  /* 主色 light-5：中等弱化，用于禁用/次要强调 */
-  --el-color-primary-light-5: #7b9485;
-  /* 主色 light-7：浅态描边 */
-  --el-color-primary-light-7: #b3c4b9;
-  /* 主色 light-8：更浅的分隔线 */
-  --el-color-primary-light-8: #d5ded8;
-  /* 主色 light-9：最浅底色，用于悬停背景 */
-  --el-color-primary-light-9: #eaf0ec;
-  /* 主色 dark-2：按下态或深色强调 */
-  --el-color-primary-dark-2: #243a2f;
-  /* Element 边框色：统一为暖米色 */
-  --el-border-color: #d9c9b2;
-  /* Element 浅边框色：用于更轻量的分隔 */
-  --el-border-color-light: #e6dac6;
-  /* Element 主文字色：与门户主文字一致 */
-  --el-text-color-primary: #24191e;
-  /* Element 常规文字色：与次级文字一致 */
-  --el-text-color-regular: #4a3a36;
-  /* Element 次要文字色：与弱化文字一致 */
-  --el-text-color-secondary: #7a6a5f;
-  /* Element 占位符色：保证占位文字仍可读 */
-  --el-text-color-placeholder: #9c8b7c;
-  /* Element 基础圆角：与门户小圆角对齐 */
-  --el-border-radius-base: 8px;
-
   /* 纵向三段式布局，并保证内容不足时页脚仍贴底 */
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  color: var(--portal-ink);
-  background-color: var(--portal-paper);
+  color: var(--color-text);
+  background-color: var(--color-page-bg);
   /* 无衬线中文正文字体栈：保证正文在小屏幕上易读 */
   font-family:
     system-ui,
@@ -186,9 +122,9 @@ const isActive = computed(() => (name: string) => route.name === name)
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: rgb(255 255 255 / 92%);
+  background-color: color-mix(in srgb, var(--color-surface) 92%, transparent);
   backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--portal-line);
+  border-bottom: 1px solid var(--color-border);
 }
 
 /* 头部下沿的金色渐隐细线：用伪元素叠在边框下方，形成一点装饰性反光 */
@@ -201,8 +137,8 @@ const isActive = computed(() => (name: string) => route.name === name)
   background: linear-gradient(
     90deg,
     transparent,
-    var(--portal-gold-soft) 20%,
-    var(--portal-gold-soft) 80%,
+    var(--color-accent-highlight) 20%,
+    var(--color-accent-highlight) 80%,
     transparent
   );
   content: '';
@@ -224,13 +160,13 @@ const isActive = computed(() => (name: string) => route.name === name)
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--portal-ink);
+  color: var(--color-text);
   text-decoration: none;
 }
 
 /* 品牌链接悬停：保持主色且无下划线，避免头部出现多余装饰线 */
 .portal-brand:hover {
-  color: var(--portal-ink);
+  color: var(--color-text);
   text-decoration: none;
 }
 
@@ -241,8 +177,8 @@ const isActive = computed(() => (name: string) => route.name === name)
   flex: 0 0 auto;
   width: 30px;
   height: 30px;
-  background-color: var(--portal-ink);
-  border: 1px solid var(--portal-gold-soft);
+  background-color: var(--color-text);
+  border: 1px solid var(--color-accent-highlight);
   border-radius: 7px;
 }
 
@@ -255,8 +191,8 @@ const isActive = computed(() => (name: string) => route.name === name)
 /* 酒店名称：衬线字体、单行显示，超出宽度用省略号截断 */
 .portal-brand__name {
   overflow: hidden;
-  font-family: var(--portal-serif);
-  font-size: 16px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-body);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0.02em;
@@ -275,8 +211,8 @@ const isActive = computed(() => (name: string) => route.name === name)
 /* 导航链接：透明下边框占位，激活时再上色，避免切换时文字跳动 */
 .portal-nav__link {
   padding: var(--space-2) 0;
-  font-size: 13px;
-  color: var(--portal-ink-soft);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
   text-decoration: none;
   border-bottom: 2px solid transparent;
   white-space: nowrap;
@@ -284,24 +220,24 @@ const isActive = computed(() => (name: string) => route.name === name)
 
 /* 导航链接悬停：文字转为墨绿，提示可点击 */
 .portal-nav__link:hover {
-  color: var(--portal-green);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
 /* 当前页导航项：加深文字、加粗并显示金色下划线，形成明确的选中态 */
 .portal-nav__link.is-active {
-  color: var(--portal-ink);
+  color: var(--color-text);
   font-weight: 600;
-  border-bottom-color: var(--portal-gold);
+  border-bottom-color: var(--color-accent);
 }
 
 /* 员工登录入口：胶囊按钮样式（描边 + 浅底），与普通导航项区分开 */
 .portal-nav__login {
   padding: 4px 10px;
-  color: var(--portal-ink);
-  border: 1px solid var(--portal-line-strong);
-  border-radius: 999px;
-  background-color: rgb(255 253 248 / 70%);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--color-surface) 70%, transparent);
   transition:
     background-color 0.15s ease,
     color 0.15s ease,
@@ -310,9 +246,9 @@ const isActive = computed(() => (name: string) => route.name === name)
 
 /* 员工登录入口悬停：反转为深棕底浅字，强化这是一个可点击的操作入口 */
 .portal-nav__login:hover {
-  color: #fbf3e4;
-  background-color: var(--portal-ink);
-  border-color: var(--portal-ink);
+  color: var(--color-on-inverse);
+  background-color: var(--color-text);
+  border-color: var(--color-text);
 }
 
 /* 内容区：flex:1 占满剩余高度，上下留白区分头尾 */
@@ -325,18 +261,18 @@ const isActive = computed(() => (name: string) => route.name === name)
 .portal-config-error {
   padding: var(--space-4);
   font-size: var(--font-size-body);
-  color: var(--portal-ink);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-left: 4px solid var(--portal-wine);
-  border-radius: var(--portal-radius-sm);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-danger);
+  border-radius: var(--radius-control);
 }
 
 /* 页脚：深棕底浅字 + 顶部金色粗线，与头部遥相呼应 */
 .portal-footer {
-  color: #efe0cc;
-  background-color: var(--portal-ink);
-  border-top: 3px solid var(--portal-gold);
+  color: var(--color-on-inverse);
+  background-color: var(--color-text);
+  border-top: 3px solid var(--color-accent);
 }
 
 /* 页脚内层：移动端纵向堆叠，上下留白由间距令牌统一控制 */
@@ -357,23 +293,23 @@ const isActive = computed(() => (name: string) => route.name === name)
 
 /* 页脚酒店名：衬线字体 + 字间距，作为品牌收尾的强调文字 */
 .portal-footer__name {
-  font-family: var(--portal-serif);
-  font-size: 18px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
-  color: #fffaf0;
+  color: var(--color-on-inverse);
   letter-spacing: 0.04em;
 }
 
 /* 页脚说明文字：小字号 + 降低不透明度，弱化但保持可读 */
 .portal-footer__note {
-  font-size: 13px;
-  color: rgb(239 224 204 / 78%);
+  font-size: var(--font-size-meta);
+  color: color-mix(in srgb, var(--color-on-inverse) 78%, transparent);
 }
 
 /* 版权行：最小字号 + 更低不透明度，属于最低层级的辅助信息 */
 .portal-footer__copyright {
-  font-size: 12px;
-  color: rgb(239 224 204 / 60%);
+  font-size: var(--font-size-caption);
+  color: color-mix(in srgb, var(--color-on-inverse) 60%, transparent);
   letter-spacing: 0.04em;
 }
 
@@ -399,7 +335,7 @@ const isActive = computed(() => (name: string) => route.name === name)
 
   /* 酒店名放大到 19px，桌面端品牌更醒目 */
   .portal-brand__name {
-    font-size: 19px;
+    font-size: var(--font-size-title-sm);
   }
 
   /* 导航项间距加大，避免桌面端显得拥挤 */
@@ -409,7 +345,7 @@ const isActive = computed(() => (name: string) => route.name === name)
 
   /* 导航文字放大到 14px，提升桌面可读性 */
   .portal-nav__link {
-    font-size: 14px;
+    font-size: var(--font-size-body-sm);
   }
 
   /* 员工登录按钮增大内边距，触控与视觉更平衡 */
@@ -433,65 +369,7 @@ const isActive = computed(() => (name: string) => route.name === name)
 
   /* 页脚酒店名放大，与页面头部形成一致的品牌尺度 */
   .portal-footer__name {
-    font-size: 20px;
+    font-size: var(--font-size-title-sm);
   }
-}
-</style>
-
-<style>
-/* 日期弹层挂载在 body 下，需以独立类名限定门户风格，避免影响后台 */
-/* 日期弹层外壳：暖色描边 + 大圆角 + 暖色投影，与门户卡片一致 */
-.portal-date-popper.el-picker__popper {
-  border-color: #d9c9b2;
-  border-radius: 12px;
-  box-shadow: 0 16px 40px rgb(36 25 30 / 16%);
-}
-
-/* 日期面板主体：白底 + 圆角 + 深棕文字，替换 Element 默认冷灰配色 */
-.portal-date-popper .el-picker-panel {
-  background-color: #ffffff;
-  border-radius: 12px;
-  color: #4a3a36;
-}
-
-/* 面板顶部年月标签与翻页按钮：统一为深棕，保证在浅底上清晰可读 */
-.portal-date-popper .el-date-picker__header-label,
-.portal-date-popper .el-picker-panel__icon-btn {
-  color: #4a3a36;
-}
-
-/* 年月标签与翻页按钮悬停：转为墨绿主色，提示可点击 */
-.portal-date-popper .el-date-picker__header-label:hover,
-.portal-date-popper .el-picker-panel__icon-btn:hover {
-  color: #2f4a3c;
-}
-
-/* 星期表头：弱化文字色并改用暖色分隔线 */
-.portal-date-popper .el-date-table th {
-  color: #7a6a5f;
-  border-bottom-color: #e6dac6;
-}
-
-/* 可选日期悬停：文字转为墨绿，与门户主色一致 */
-.portal-date-popper .el-date-table td.available:hover {
-  color: #2f4a3c;
-}
-
-/* 今天：用黄铜金加粗标出，便于用户定位当前日期 */
-.portal-date-popper .el-date-table td.today .el-date-table-cell__text {
-  color: #a87833;
-  font-weight: 700;
-}
-
-/* 选中日期：墨绿实底 + 米白文字，形成最强的选中对比 */
-.portal-date-popper .el-date-table td.current:not(.disabled) .el-date-table-cell__text {
-  color: #fffaf0;
-  background-color: #2f4a3c;
-}
-
-/* 面板底部（快捷按钮区）：白底 + 暖色分隔线，与面板主体保持统一 */
-.portal-date-popper .el-picker-panel__footer {
-  background-color: #ffffff;
-  border-top-color: #e6dac6;
 }
 </style>

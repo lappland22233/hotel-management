@@ -13,7 +13,7 @@
 // 引入 vitest 原语与 vi（mock 路由、打桩 fetch）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // 引入 flushPromises 与 mount
-import { flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
 // 引入 VueWrapper 类型用于辅助函数签名
 import type { VueWrapper } from '@vue/test-utils'
 // 引入 Element Plus 插件
@@ -40,7 +40,7 @@ vi.mock('vue-router', () => ({
 }))
 
 // 挂载共享配置：注册 Element Plus
-const global = { plugins: [ElementPlus] }
+const global = { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
 
 // 构造 JSON 响应（本文件仅失败场景用到）
 function jsonResponse(body: unknown, status = 200): Response {
@@ -54,7 +54,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回错误体
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -72,9 +72,9 @@ function emptyResponse(status = 204): Response {
     json: async () => {
       // 模拟 JSON.parse('') 报错
       throw new SyntaxError('no body')
-    // 结束 json 方法
+      // 结束 json 方法
     },
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -84,7 +84,7 @@ async function fillPasswords(wrapper: VueWrapper, password: string, confirm: str
   await wrapper.find('input[placeholder="请输入新密码"]').setValue(password)
   // 确认密码输入框
   await wrapper.find('input[placeholder="请再次输入新密码"]').setValue(confirm)
-// 结束 fillPasswords
+  // 结束 fillPasswords
 }
 
 // 提交表单并等过 Element Plus 校验错误的 100ms 防抖窗口
@@ -97,7 +97,7 @@ async function submit(wrapper: VueWrapper): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150))
   // 再次冲洗微任务，确保提示与跳转已落地
   await flushPromises()
-// 结束 submit
+  // 结束 submit
 }
 
 // 每个用例前重置路由 query 与跳转记录
@@ -106,14 +106,14 @@ beforeEach(() => {
   mocks.route.query = { username: 'front', token: 'tok-1' }
   // 清空 replace 的调用记录
   mocks.replace.mockClear()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩
 afterEach(() => {
   // 还原 fetch 等全局替换
   vi.unstubAllGlobals()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：重置密码页的预填、提交与校验
@@ -156,7 +156,7 @@ describe('ResetPasswordView', () => {
       token: 'tok-1',
       // 新密码来自用户输入
       password: 'new-secret',
-    // 结束请求体断言
+      // 结束请求体断言
     })
     // 断言：成功后跳转登录页，让用户用新密码登录
     expect(mocks.replace).toHaveBeenCalledWith('/login')
@@ -170,7 +170,7 @@ describe('ResetPasswordView', () => {
       'fetch',
       // 后端返回 400 与英文错误信息，验证前端不直接暴露原文
       vi.fn(async () => jsonResponse({ code: 'VALIDATION_ERROR', message: 'token expired' }, 400)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 挂载页面

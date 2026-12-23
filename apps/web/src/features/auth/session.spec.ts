@@ -36,7 +36,7 @@ import {
   restoreSession,
   // useSession：读响应式会话状态（status / errorKind / errorMessage）
   useSession,
-// 结束导入
+  // 结束导入
 } from './session'
 
 // 构造最小假 Response：只实现被测代码用到的字段
@@ -51,7 +51,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回预设 body
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -80,20 +80,20 @@ function stubLoginCapture(): { bodies: Array<Record<string, unknown>> } {
       bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
       // 统一返回标准会话响应
       return jsonResponse(sessionBody)
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
   // 返回收集器
   return { bodies }
-// 结束 stubLoginCapture
+  // 结束 stubLoginCapture
 }
 
 // 每个用例前重置会话，保证 status 从 unknown 开始、令牌为空
 beforeEach(() => {
   // 重置会话并递增代次（旧请求因此失去回写资格）
   resetSession()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩并再次重置
@@ -102,7 +102,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   // 重置会话
   resetSession()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：restoreSession 的恢复、并发去重与失败归类
@@ -115,7 +115,7 @@ describe('restoreSession', () => {
       'fetch',
       // 恢复会话接口直接返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 调用恢复，拿到用户对象
     const user = await restoreSession()
@@ -145,7 +145,7 @@ describe('restoreSession', () => {
       restoreSession(),
       // 第三次
       restoreSession(),
-    // 结束 Promise.all
+      // 结束 Promise.all
     ])
 
     // 断言：网络请求只有 1 次，说明去重复用了同一个 promise
@@ -180,12 +180,13 @@ describe('restoreSession', () => {
       // 指定全局名
       'fetch',
       // 桩函数返回 401
-      vi.fn(async () =>
-        // 错误体为 UNAUTHENTICATED，提示「请先登录」
-        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
-      // 结束 jsonResponse 参数
+      vi.fn(
+        async () =>
+          // 错误体为 UNAUTHENTICATED，提示「请先登录」
+          jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+        // 结束 jsonResponse 参数
       ),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 调用恢复
@@ -208,9 +209,9 @@ describe('restoreSession', () => {
       vi.fn(async () => {
         // TypeError 对应浏览器断网 / DNS 失败
         throw new TypeError('Failed to fetch')
-      // 结束桩函数
+        // 结束桩函数
       }),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 调用恢复（预期失败但不应抛出）
@@ -231,7 +232,7 @@ describe('restoreSession', () => {
       'fetch',
       // 恢复成功
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 再次调用恢复（重试）
     const retried = await restoreSession()
@@ -251,7 +252,7 @@ describe('restoreSession', () => {
       'fetch',
       // 返回 500 内部错误
       vi.fn(async () => jsonResponse({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误' }, 500)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 调用恢复
@@ -270,12 +271,13 @@ describe('restoreSession', () => {
       // 指定全局名
       'fetch',
       // 桩函数返回 401
-      vi.fn(async () =>
-        // 会话已失效
-        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
-      // 结束 jsonResponse 参数
+      vi.fn(
+        async () =>
+          // 会话已失效
+          jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+        // 结束 jsonResponse 参数
       ),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 再次恢复：应判定为匿名
     expect(await restoreSession()).toBeNull()
@@ -296,7 +298,7 @@ describe('login', () => {
       'fetch',
       // 登录接口返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 调用登录
     const user = await login('front', 'secret')
@@ -316,19 +318,20 @@ describe('login', () => {
       // 指定全局名
       'fetch',
       // 返回 401
-      vi.fn(async () =>
-        // 错误体为 INVALID_CREDENTIALS
-        jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: '账号或密码错误' }, 401),
-      // 结束 jsonResponse 参数
+      vi.fn(
+        async () =>
+          // 错误体为 INVALID_CREDENTIALS
+          jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: '账号或密码错误' }, 401),
+        // 结束 jsonResponse 参数
       ),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 断言：登录以 ApiError 拒绝
     await expect(login('front', 'wrong')).rejects.toMatchObject({
       // 错误码为 INVALID_CREDENTIALS
       code: ErrorCode.INVALID_CREDENTIALS,
-    // 结束断言
+      // 结束断言
     })
     // 断言：会话没有进入已认证状态，避免错误凭据留下半登录状态
     expect(useSession().status).not.toBe('authenticated')
@@ -369,7 +372,7 @@ describe('requestPasswordReset 交付方式', () => {
       'fetch',
       // 返回 delivery=dev-token 与令牌
       vi.fn(async () => jsonResponse({ delivery: 'dev-token', devToken: 'tok-1' })),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 断言：结果原样透出交付方式
@@ -378,7 +381,7 @@ describe('requestPasswordReset 交付方式', () => {
       delivery: 'dev-token',
       // 令牌为 tok-1
       devToken: 'tok-1',
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -404,13 +407,13 @@ describe('requestPasswordReset 交付方式', () => {
             json: async () => {
               // 模拟 JSON.parse('') 的报错
               throw new SyntaxError('Unexpected end of JSON input')
-            // 结束 json 方法
+              // 结束 json 方法
             },
-          // 类型断言为 Response
+            // 类型断言为 Response
           }) as unknown as Response,
-      // 结束对象字面量
+        // 结束对象字面量
       ),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 断言：按 unavailable 处理，保证调用方拿到确定的交付方式
@@ -425,7 +428,7 @@ describe('requestPasswordReset 交付方式', () => {
       'fetch',
       // 服务端明确返回 unavailable
       vi.fn(async () => jsonResponse({ delivery: 'unavailable' })),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 断言：交付方式为 unavailable，页面据此提示「请联系管理员」
@@ -443,7 +446,7 @@ describe('logout', () => {
       'fetch',
       // 返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 恢复会话，让内存里有用户与 CSRF 令牌
     await restoreSession()
@@ -456,7 +459,7 @@ describe('logout', () => {
       void init
       // 204 表示服务端确认注销、无响应体
       return jsonResponse(null, 204)
-    // 结束桩函数
+      // 结束桩函数
     })
     // 安装桩函数
     vi.stubGlobal('fetch', fetchMock)
@@ -487,7 +490,7 @@ describe('logout', () => {
       'fetch',
       // 返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 恢复会话
     await restoreSession()
@@ -497,12 +500,13 @@ describe('logout', () => {
       // 指定全局名
       'fetch',
       // 桩函数返回 401
-      vi.fn(async () =>
-        // 会话已失效
-        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
-      // 结束 jsonResponse 参数
+      vi.fn(
+        async () =>
+          // 会话已失效
+          jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+        // 结束 jsonResponse 参数
       ),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 执行退出登录
@@ -524,7 +528,7 @@ describe('logout', () => {
       'fetch',
       // 返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 恢复会话
     await restoreSession()
@@ -537,9 +541,9 @@ describe('logout', () => {
       vi.fn(async () => {
         // 断网
         throw new TypeError('Failed to fetch')
-      // 结束桩函数
+        // 结束桩函数
       }),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 执行退出登录
@@ -564,7 +568,7 @@ describe('logout', () => {
       'fetch',
       // 返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 恢复会话
     await restoreSession()
@@ -575,7 +579,7 @@ describe('logout', () => {
       'fetch',
       // 服务端内部错误
       vi.fn(async () => jsonResponse({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误' }, 500)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 执行退出登录
@@ -600,7 +604,7 @@ describe('CSRF 令牌不落盘', () => {
       'fetch',
       // 恢复会话，让令牌进入内存
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 执行恢复
     await restoreSession()
@@ -621,7 +625,7 @@ describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
     user: { id: 'm1', username: 'manager', displayName: '王经理', role: 'manager' },
     // 经理会话专属的 CSRF 令牌
     csrfToken: 'csrf-manager',
-  // 结束响应体
+    // 结束响应体
   }
 
   /**
@@ -636,7 +640,7 @@ describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
     resolve: (value: Response) => void
     // reject 句柄
     reject: (reason: unknown) => void
-  // 结束返回类型
+    // 结束返回类型
   } {
     // 占位声明，稍后在 executor 中赋值
     let resolve!: (value: Response) => void
@@ -648,34 +652,37 @@ describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
       resolve = res
       // 保存 reject 句柄
       reject = rej
-    // 结束 Promise 构造
+      // 结束 Promise 构造
     })
     // 返回三个句柄
     return { promise, resolve, reject }
-  // 结束 deferredResponse
+    // 结束 deferredResponse
   }
 
   // 构造 401 未登录响应，复用于多个用例
   function unauthorizedResponse(): Response {
     // 返回 UNAUTHENTICATED 错误体
     return jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401)
-  // 结束 unauthorizedResponse
+    // 结束 unauthorizedResponse
   }
 
   /** `/auth/session` 交给用例控制，其余（登录）立即成功，便于在恢复未完成时抢先登录 */
   // 安装「恢复被拖慢」的 fetch 桩
   function stubSlowedRestore(gate: Promise<Response>): ReturnType<typeof vi.fn> {
     // 按 URL 分流：会话接口走 gate，其余立即返回登录成功
-    const fetchMock = vi.fn((input: string) =>
-      // 用 gate 控制恢复请求的完成时机，模拟慢速/迟到的响应
-      String(input).endsWith('/auth/session') ? gate : Promise.resolve(jsonResponse(loggedInBody)),
-    // 结束桩函数
+    const fetchMock = vi.fn(
+      (input: string) =>
+        // 用 gate 控制恢复请求的完成时机，模拟慢速/迟到的响应
+        String(input).endsWith('/auth/session')
+          ? gate
+          : Promise.resolve(jsonResponse(loggedInBody)),
+      // 结束桩函数
     )
     // 替换全局 fetch
     vi.stubGlobal('fetch', fetchMock)
     // 返回桩函数以便断言调用次数
     return fetchMock
-  // 结束 stubSlowedRestore
+    // 结束 stubSlowedRestore
   }
 
   // 用例：旧恢复请求迟到返回 401，不得清掉刚完成的登录
@@ -781,14 +788,14 @@ describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
       if (!String(input).endsWith('/auth/session')) {
         // 登录返回经理会话
         return Promise.resolve(jsonResponse(loggedInBody))
-      // 结束 if
+        // 结束 if
       }
       // 会话接口计数自增
       sessionCalls += 1
       // 第一次（会被作废）与第二次（当前有效）各走一个可控 promise
       // 第一次返回旧 gate，之后都返回新 gate
       return sessionCalls === 1 ? staleGate.promise : freshGate.promise
-    // 结束桩函数
+      // 结束桩函数
     })
     // 替换全局 fetch
     vi.stubGlobal('fetch', fetchMock)
@@ -882,7 +889,7 @@ describe('会话代次：旧的恢复请求不得覆盖新会话', () => {
       'fetch',
       // 返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 断言：新流程拿到李前台用户
     expect(await restoreSession()).toMatchObject({ id: 's1' })

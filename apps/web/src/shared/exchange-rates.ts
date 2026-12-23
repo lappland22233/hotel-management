@@ -22,18 +22,10 @@ import { reactive } from 'vue'
 // 引入统一的 JSON 请求方法：内部已处理错误归一化与查询参数拼接
 import { requestJson } from '@/shared/api-client'
 
-/** 单条汇率，字段与契约 `ExchangeRate` 一致 */
-// 一条记录表示「1 CNY 兑换多少目标币种」，前端据此做展示换算
-export interface ExchangeRate {
-  /** 目标币种，ISO 4217 三字母大写 */
-  // 例如 USD / EUR / JPY，作为汇率表的匹配键
-  currency: string
-  /** 1 CNY 可兑换的该币种数量 */
-  // 必须为正的有限数，非法值在读取时会被判为缺失，避免错误换算
-  ratePerCny: number
-  // 该汇率的更新时间（ISO 时间字符串），用于界面提示「汇率更新于 …」
-  updatedAt: string
-}
+/** 单条汇率，字段与共享契约 `ExchangeRate` 一致 */
+import type { ExchangeRate } from '@contracts/types'
+
+export type { ExchangeRate }
 
 /** `GET /admin/exchange-rates` 的响应体 */
 // 接口一次性返回基准币种与全部可用汇率，前端只需一次请求即可完成初始化

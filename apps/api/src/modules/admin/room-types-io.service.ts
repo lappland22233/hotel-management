@@ -74,28 +74,17 @@ export const MAX_IMPORT_ROWS = 500
  * 一条行级错误。
  * line 是**文件中的真实行号**（表头为第 1 行），便于运营直接在 Excel 里定位。
  */
-export interface ImportRowError {
-  // 文件行号（1 基）。
-  line: number
-  // 人类可读的失败原因（中文）。
-  message: string
-}
 
 /**
  * 导入统计结果。
  * created + updated + skipped 恒等于参与处理的数据行数（空行不计入）。
  * errors 只包含 skipped 的行，与 skipped 数量一致。
  */
-export interface ImportResult {
-  // 新建的房型数量。
-  created: number
-  // 更新的房型数量。
-  updated: number
-  // 被跳过的非法行数量。
-  skipped: number
-  // 每一行被跳过的具体原因。
-  errors: ImportRowError[]
-}
+
+import type { ImportResult } from '../../../../../contracts/types.ts'
+
+export type { ImportResult }
+export type ImportRowError = ImportResult['errors'][number]
 
 /** 导出行：`id` 为空表示新建，`enabled` 输出 true/false，金额输出整数分。 */
 // 导出的列顺序与 ROOM_TYPE_CSV_COLUMNS 严格一致；运营改完可直接再导入。

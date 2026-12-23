@@ -19,7 +19,7 @@ import { fetchRoomTypeDetail, fetchRoomTypes } from './portal-api'
 vi.hoisted(() => {
   // 设置 VITE_PORTAL_DATA_SOURCE=mock
   vi.stubEnv('VITE_PORTAL_DATA_SOURCE', 'mock')
-// 结束 hoisted
+  // 结束 hoisted
 })
 
 /**
@@ -35,7 +35,7 @@ const baseQuery = {
   checkoutDate: '2026-12-10',
   // 人数
   guestCount: 2,
-// 结束夹具
+  // 结束夹具
 }
 
 // 分组：fetchRoomTypes 列表查询（mock 模式）
@@ -70,7 +70,7 @@ describe('fetchRoomTypes', () => {
     for (const item of result.items) {
       // 断言：容量 >= 4，保证不会把住不下的小房型推荐给用户
       expect(item.capacity).toBeGreaterThanOrEqual(4)
-    // 结束循环
+      // 结束循环
     }
   })
 
@@ -98,7 +98,7 @@ describe('fetchRoomTypes', () => {
     expect(second.items.map((item) => item.available)).toEqual(
       // 可售状态影响「立即预订」按钮，不能抖动
       first.items.map((item) => item.available),
-    // 结束断言
+      // 结束断言
     )
   })
 
@@ -131,7 +131,7 @@ describe('fetchRoomTypes', () => {
       'name',
       // 参考价（分）
       'nightlyRateCents',
-    // 结束字段断言
+      // 结束字段断言
     ])
     // 断言：图片均为字符串 URL
     expect(first?.imageUrls.every((image) => typeof image === 'string')).toBe(true)
@@ -150,7 +150,7 @@ describe('fetchRoomTypes', () => {
     expect(serialized).not.toContain('guestName')
     // 断言：没有员工数据
     expect(serialized).not.toContain('staff')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：省略日期时不返回可售结果，日期缺一项时返回字段错误
@@ -167,9 +167,9 @@ describe('fetchRoomTypes', () => {
       code: ErrorCode.VALIDATION_ERROR,
       // fieldErrors 明确指出 checkoutDate 有问题
       fieldErrors: { checkoutDate: expect.any(String) },
-    // 结束断言
+      // 结束断言
     })
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：匹配房型在售罄日保留，available 为 false（售罄不应从列表消失）
@@ -182,13 +182,13 @@ describe('fetchRoomTypes', () => {
       checkinDate: '2026-12-11',
       // 离店日为次日
       checkoutDate: '2026-12-12',
-    // 结束入参
+      // 结束入参
     })
     // 断言：仍有匹配房型（可展示）
     expect(result.total).toBeGreaterThan(0)
     // 断言：所有结果的可售状态均为 false，页面据此展示「已订满」
     expect(result.items.every((room) => room.available === false)).toBe(true)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：支持分页上限，total 保持为过滤后的完整数量
@@ -207,7 +207,7 @@ describe('fetchRoomTypes', () => {
       code: ErrorCode.VALIDATION_ERROR,
       // fieldErrors 指出 pageSize 超限
       fieldErrors: { pageSize: expect.any(String) },
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -217,26 +217,26 @@ describe('fetchRoomTypes', () => {
     await expect(
       // 离店日改为与入住日相同
       fetchRoomTypes({ ...baseQuery, checkoutDate: '2026-12-09' }),
-    // 断言：以校验错误拒绝
+      // 断言：以校验错误拒绝
     ).rejects.toMatchObject({
       // 错误码为校验失败
       code: ErrorCode.VALIDATION_ERROR,
-    // 结束断言
+      // 结束断言
     })
 
     // 再次调用并捕获错误对象，检查字段级信息
     const error = await fetchRoomTypes({ ...baseQuery, checkoutDate: '2026-12-09' }).catch(
       // 用 catch 把 rejection 转成值
       (caught: unknown) => caught,
-    // 断言为 ApiError 类型
+      // 断言为 ApiError 类型
     )
-// 结束调用
+    // 结束调用
 
     // 断言：错误是 ApiError
     expect(error).toBeInstanceOf(ApiError)
     // 断言：fieldErrors 给出中文提示「离店日必须晚于入住日」
     expect((error as ApiError).fieldErrors.checkoutDate).toBe('离店日必须晚于入住日')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：入住人数小于 1 时抛出校验错误
@@ -245,9 +245,9 @@ describe('fetchRoomTypes', () => {
     await expect(fetchRoomTypes({ ...baseQuery, guestCount: 0 })).rejects.toMatchObject({
       // 断言：以校验错误拒绝
       code: ErrorCode.VALIDATION_ERROR,
-    // 错误码为校验失败
+      // 错误码为校验失败
     })
-  // 结束断言
+    // 结束断言
   })
 
   // 用例：非法日期抛出校验错误
@@ -256,9 +256,9 @@ describe('fetchRoomTypes', () => {
     await expect(fetchRoomTypes({ ...baseQuery, checkinDate: '2026-02-30' })).rejects.toMatchObject(
       // 断言：错误码为校验失败
       { code: ErrorCode.VALIDATION_ERROR },
-    // 结束断言
+      // 结束断言
     )
-  // 结束分组
+    // 结束分组
   })
 })
 
@@ -291,7 +291,7 @@ describe('fetchRoomTypeDetail', () => {
     await expect(fetchRoomTypeDetail('not-exist', baseQuery)).rejects.toMatchObject({
       // 断言：错误码为 NOT_FOUND，页面据此展示 404 而不是空详情
       code: ErrorCode.NOT_FOUND,
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -308,9 +308,9 @@ describe('fetchRoomTypeDetail', () => {
     expect(serialized).not.toContain('guestName')
     // 断言：没有员工数据
     expect(serialized).not.toContain('staff')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 // 分组：真实接口模式（api）
@@ -359,7 +359,7 @@ describe('真实接口模式', () => {
       currency: 'CNY',
       // 可售（false 表示已订满）
       available: false,
-    // 结束房型夹具
+      // 结束房型夹具
     }
     // 桩函数：第一次返回列表页，第二次返回详情
     const fetchStub = vi
@@ -397,7 +397,7 @@ describe('真实接口模式', () => {
       checkoutDate: baseQuery.checkoutDate,
       // 人数被字符串化（查询串只能是字符串）
       guestCount: String(baseQuery.guestCount),
-    // 结束期望字段
+      // 结束期望字段
     }
     // 断言：列表查询串包含契约字段与分页参数
     expect(Object.fromEntries(listUrl.searchParams)).toEqual({
@@ -407,11 +407,11 @@ describe('真实接口模式', () => {
       page: '1',
       // 分页大小
       pageSize: '20',
-    // 结束断言
+      // 结束断言
     })
     // 断言：详情查询串只含筛选字段，不含分页参数
     expect(Object.fromEntries(detailUrl.searchParams)).toEqual(expectedFilters)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：详情未指定人数时不发送 guestCount
@@ -450,7 +450,7 @@ describe('真实接口模式', () => {
       currency: 'CNY',
       // 可售
       available: true,
-    // 结束房型夹具
+      // 结束房型夹具
     }
     // 桩函数只返回详情
     const fetchStub = vi.fn().mockResolvedValueOnce(Response.json(room))
@@ -463,7 +463,7 @@ describe('真实接口模式', () => {
       checkinDate: baseQuery.checkinDate,
       // 离店日
       checkoutDate: baseQuery.checkoutDate,
-    // 结束查询条件
+      // 结束查询条件
     }
     // 断言：详情正常返回
     await expect(portalApi.fetchRoomTypeDetail(room.id, filters)).resolves.toEqual(room)
@@ -476,11 +476,11 @@ describe('真实接口模式', () => {
       hotelId: 'hotel-test',
       // 日期条件
       ...filters,
-    // 结束断言
+      // 结束断言
     })
     // 断言：没有 guestCount 参数，未指定就不发送（避免服务端按 0 人校验失败）
     expect(detailUrl.searchParams.has('guestCount')).toBe(false)
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

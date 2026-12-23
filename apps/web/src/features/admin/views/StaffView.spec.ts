@@ -42,7 +42,7 @@ vi.mock('../api/admin-api', () => ({
   createStaffInvite: (...args: unknown[]) => createStaffInvite(...args),
   // 转发更新员工
   updateStaff: (...args: unknown[]) => updateStaff(...args),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // mock 会话模块：当前用户为门店经理
@@ -59,7 +59,7 @@ vi.mock('@/features/auth/session', () => ({
     role: 'manager',
     // 所属门店
     hotelId: 'h1',
-  // 结束用户对象
+    // 结束用户对象
   }),
   // CSRF 令牌
   currentCsrfToken: () => 'csrf',
@@ -73,7 +73,7 @@ vi.mock('@/features/auth/session', () => ({
   logout: vi.fn(),
   // 重置会话
   resetSession: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -91,7 +91,7 @@ const INVITE = {
   expiresAt: '2027-01-01T04:00:00.000Z',
   // 创建时间
   createdAt: '2026-12-31T04:00:00.000Z',
-// 结束夹具
+  // 结束夹具
 }
 
 // 员工分页夹具
@@ -110,9 +110,9 @@ const STAFF_PAGE = {
       role: 'front_desk',
       // 结束 items
       enabled: true,
-    // 总数 1
+      // 总数 1
     },
-  // 页码
+    // 页码
   ],
   // 分页大小
   total: 1,
@@ -129,7 +129,7 @@ async function mountView(): Promise<VueWrapper> {
   await flushPromises()
   // 返回 wrapper
   return wrapper
-// 结束 mountView
+  // 结束 mountView
 }
 
 /** 打开下拉并读取选项文案（选项挂在 body 上的浮层里） */
@@ -147,9 +147,9 @@ async function openRoleOptions(wrapper: VueWrapper): Promise<string[]> {
   return Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).map(
     // 取文本并去空格
     (item) => item.textContent?.trim() ?? '',
-  // 结束映射
+    // 结束映射
   )
-// 结束 openRoleOptions
+  // 结束 openRoleOptions
 }
 
 // 每个用例前重置 mock 并给出默认响应
@@ -167,14 +167,14 @@ beforeEach(() => {
   fetchStaff.mockResolvedValue(STAFF_PAGE)
   // 邀请码列表默认返回一条未使用邀请码
   fetchStaffInvites.mockResolvedValue([INVITE])
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清空 mock 调用记录
 afterEach(() => {
   // 清空调用记录但保留实现
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：员工页的邀请码功能
@@ -192,7 +192,7 @@ describe('StaffView 邀请码', () => {
     expect(wrapper.text()).toContain('INV-EXISTING')
     // 断言：角色以中文展示（前台），而不是英文角色码
     expect(wrapper.text()).toContain('前台')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：经理可生成邀请码，且角色选项不含运维管理员
@@ -217,7 +217,7 @@ describe('StaffView 邀请码', () => {
     expect(options).toContain('门店经理')
     // 断言：绝不出现「运维管理员」，防止经理越权创建平台级账号
     expect(options).not.toContain('运维管理员')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：生成后展示邀请码、角色与有效期并刷新邀请列表
@@ -261,7 +261,7 @@ describe('StaffView 邀请码', () => {
     // 生成成功会刷新未使用邀请码列表
     // 断言：邀请码列表被请求 2 次（挂载 1 次 + 生成后刷新 1 次）
     expect(fetchStaffInvites).toHaveBeenCalledTimes(2)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：「刷新」会重新拉取员工列表，便于看到邀请注册的新员工
@@ -286,7 +286,7 @@ describe('StaffView 邀请码', () => {
     expect(fetchStaff).toHaveBeenCalledTimes(2)
     // 断言：邀请码列表也被重新拉取，未使用邀请码状态同步更新
     expect(fetchStaffInvites).toHaveBeenCalledTimes(2)
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

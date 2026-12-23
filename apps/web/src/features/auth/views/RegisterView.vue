@@ -18,8 +18,8 @@ import type { FormInstance, FormRules } from 'element-plus'
 
 // 引入提交失败归一化工具：把异常拆成「总体文案 + 字段级错误」两部分
 import { describeSubmitFailure } from '@/shared/form-errors'
-// 引入员工入口外壳布局：左品牌右表单
-import StaffAccess from '../components/StaffAccess.vue'
+// 引入认证页唯一外壳
+import AuthShell from '../components/AuthShell.vue'
 // 引入带显隐切换的密码输入组件：注册时设置新密码更安全
 import PasswordInput from '../components/PasswordInput.vue'
 // 引入彩蛋口令判定：避免注册出与彩蛋相同的账号密码组合而引发歧义
@@ -126,7 +126,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <StaffAccess
+  <AuthShell
     title="注册员工账号"
     hint="请输入门店经理或运维管理员发放的一次性邀请码。"
     title-id="register-title"
@@ -144,7 +144,7 @@ async function submit(): Promise<void> {
     <!-- 注册表单：标签置顶、隐藏必填星号，回车与按钮统一走 submit -->
     <ElForm
       ref="formRef"
-      class="auth-form"
+      class="ui-form auth-form"
       :model="form"
       :rules="rules"
       label-position="top"
@@ -204,7 +204,7 @@ async function submit(): Promise<void> {
 
       <!-- 提交按钮：注册成功后会自动登录，所以文案直接写明「注册并登录」 -->
       <ElButton
-        class="auth-form__submit"
+        class="ui-form__submit auth-form__submit"
         type="primary"
         native-type="submit"
         :loading="submitting"
@@ -216,10 +216,10 @@ async function submit(): Promise<void> {
 
     <!-- 底部链接插槽：返回已有账号登录，或转去走找回密码流程 -->
     <template #links>
-      <span>已有账号？<a href="/login">返回登录</a></span>
-      <a href="/forgot-password">忘记密码</a>
+      <span>已有账号？<RouterLink to="/login">返回登录</RouterLink></span>
+      <RouterLink to="/forgot-password">忘记密码</RouterLink>
     </template>
-  </StaffAccess>
+  </AuthShell>
 </template>
 
 <style scoped>

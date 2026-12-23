@@ -205,6 +205,7 @@ describe('迁移执行器与老库升级', () => {
       '006_idempotency_hotel.sql',
       '007_checked_in_date.sql',
       '008_checked_in_date_timezone.sql',
+      '009_rate_limits.sql',
     ])
 
     // 取应用侧连接，读取升级后的真实状态

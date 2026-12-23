@@ -16,8 +16,8 @@ import type { FormInstance, FormRules } from 'element-plus'
 
 // 引入提交失败归一化工具：把异常转成面向用户的中文文案
 import { describeSubmitFailure } from '@/shared/form-errors'
-// 引入认证页通用卡片布局（居中卡片 + 插画 + 链接区）
-import AuthCard from '../components/AuthCard.vue'
+// 引入认证页唯一外壳
+import AuthShell from '../components/AuthShell.vue'
 // 引入找回密码接口：返回交付方式与可选的开发环境令牌
 import { requestPasswordReset } from '../session'
 
@@ -102,7 +102,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <AuthCard
+  <AuthShell
     title="找回密码"
     hint="输入员工账号，我们会说明如何完成密码重置"
     title-id="forgot-password-title"
@@ -147,14 +147,14 @@ async function submit(): Promise<void> {
       <code class="auth-code">{{ devToken }}</code>
       <!-- 一键前往重置页：链接已预填账号与令牌，用户无需手抄 -->
       <p class="auth-hint">
-        <a :href="resetLink">前往重置密码</a>
+        <RouterLink :to="resetLink">前往重置密码</RouterLink>
       </p>
     </ElAlert>
 
     <!-- 申请表单：只有一个账号字段，标签置顶 -->
     <ElForm
       ref="formRef"
-      class="auth-form"
+      class="ui-form auth-form"
       :model="{ username }"
       :rules="rules"
       label-position="top"
@@ -173,7 +173,7 @@ async function submit(): Promise<void> {
 
       <!-- 提交按钮：loading 与禁用都由 submitting 驱动，避免重复申请 -->
       <ElButton
-        class="auth-form__submit"
+        class="ui-form__submit auth-form__submit"
         type="primary"
         native-type="submit"
         :loading="submitting"
@@ -185,29 +185,16 @@ async function submit(): Promise<void> {
 
     <!-- 底部链接插槽：可返回登录，或改用邀请码注册新账号 -->
     <template #links>
-      <a href="/login">返回登录</a>
-      <a href="/register">使用邀请码注册</a>
+      <RouterLink to="/login">返回登录</RouterLink>
+      <RouterLink to="/register">使用邀请码注册</RouterLink>
     </template>
-  </AuthCard>
+  </AuthShell>
 </template>
 
 <style scoped>
 /* 提示条贴近卡片内容：清掉默认外边距 */
 .auth-alert {
   margin: 0;
-}
-
-/* 表单纵向排布，用 gap 统一字段与按钮间距 */
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-/* 提交按钮撑满卡片宽度并留出与上方字段的间距 */
-.auth-form__submit {
-  width: 100%;
-  margin-top: var(--space-2);
 }
 
 /* 提示卡内的说明文字：稍小字号，作为标题的补充说明 */

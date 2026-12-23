@@ -55,9 +55,9 @@ describe('newIdempotencyKey', () => {
       randomUUID: () => {
         // 模拟非安全上下文下浏览器禁用 randomUUID
         throw new Error('insecure context')
-      // 结束方法定义
+        // 结束方法定义
       },
-    // 结束 crypto 桩
+      // 结束 crypto 桩
     })
     // 第一次回退生成
     const first = newIdempotencyKey()

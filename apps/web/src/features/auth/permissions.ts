@@ -171,3 +171,18 @@ export function assignableRoles(actorRole: StaffRole): readonly StaffRole[] {
   // 运维管理员可选全部角色；其他人（实际只有经理能进入员工页）只能选业务角色
   return actorRole === 'ops_admin' ? STAFF_ROLES : BUSINESS_ROLES
 }
+
+/** 房态看板的筛选能力，与服务端按角色限制保持同一口径 */
+export interface RoomStatusFilterCapabilities {
+  /** 是否可按房型筛选 */
+  roomType: boolean
+  /** 是否可按房态筛选（同时决定分布图图例能否点击） */
+  status: boolean
+}
+
+/** 保洁仅楼层、客房服务员楼层+状态、其余前台/经理/运维全部 */
+export function roomStatusFilterCapabilities(role: StaffRole): RoomStatusFilterCapabilities {
+  if (role === 'housekeeping') return { roomType: false, status: false }
+  if (role === 'room_attendant') return { roomType: false, status: true }
+  return { roomType: true, status: true }
+}

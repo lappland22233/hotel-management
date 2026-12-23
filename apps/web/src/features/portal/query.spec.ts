@@ -28,7 +28,7 @@ import {
   parsePage,
   // 整体解析：把原始查询串归一成门户查询对象
   readRoomSearchQuery,
-// 结束导入
+  // 结束导入
 } from './query'
 
 // 分组：readRoomSearchQuery 把 URL 归一成查询对象
@@ -48,7 +48,7 @@ describe('readRoomSearchQuery', () => {
       guestCount: DEFAULT_GUEST_COUNT,
       // 页码为第 1 页
       page: 1,
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -66,9 +66,9 @@ describe('readRoomSearchQuery', () => {
         guests: '3',
         // 页码为字符串形式
         page: '2',
-      // 结束入参
+        // 结束入参
       }),
-    // 断言：全部归一为门户内部的小写字段名
+      // 断言：全部归一为门户内部的小写字段名
     ).toEqual({
       // 入住日
       checkinDate: '2027-01-09',
@@ -78,7 +78,7 @@ describe('readRoomSearchQuery', () => {
       guestCount: 3,
       // 页码被解析为数字
       page: 2,
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -99,9 +99,9 @@ describe('readRoomSearchQuery', () => {
         guestCount: '0',
         // 页码 0 非法
         page: '0',
-      // 结束入参
+        // 结束入参
       }),
-    // 断言：全部回退为默认值
+      // 断言：全部回退为默认值
     ).toEqual({
       // 入住日回退为今天
       checkinDate: today,
@@ -111,7 +111,7 @@ describe('readRoomSearchQuery', () => {
       guestCount: DEFAULT_GUEST_COUNT,
       // 页码回退为第 1 页
       page: 1,
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -123,7 +123,7 @@ describe('readRoomSearchQuery', () => {
       checkinDate: '2027-01-09',
       // 离店日自动 +1 天
       checkoutDate: '2027-01-10',
-    // 结束断言
+      // 结束断言
     })
   })
 
@@ -141,9 +141,9 @@ describe('readRoomSearchQuery', () => {
         guestCount: ['4'],
         // 页码数组
         page: ['3'],
-      // 结束入参
+        // 结束入参
       }),
-    // 断言：都取数组第一项并正确解析
+      // 断言：都取数组第一项并正确解析
     ).toEqual({
       // 入住日取 2027-01-09
       checkinDate: '2027-01-09',
@@ -153,11 +153,11 @@ describe('readRoomSearchQuery', () => {
       guestCount: 4,
       // 页码 3
       page: 3,
-    // 结束断言
+      // 结束断言
     })
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 // 分组：parseGuestCount 单值解析
@@ -178,7 +178,7 @@ describe('parseGuestCount', () => {
     expect(parseGuestCount('2')).toBe(2)
     // 数组形式取第一项后同样可解析
     expect(parseGuestCount(['3'])).toBe(3)
-  // 结束用例
+    // 结束用例
   })
 })
 
@@ -196,7 +196,7 @@ describe('parsePage', () => {
     expect(parsePage('abc')).toBe(1)
     // 合法页码正常解析
     expect(parsePage('4')).toBe(4)
-  // 结束用例
+    // 结束用例
   })
 })
 
@@ -210,7 +210,7 @@ describe('parseCalendarDate', () => {
     expect(parseCalendarDate('2027-02-29', '2027-01-01')).toBe('2027-01-01')
     // 未提供时回退兜底值
     expect(parseCalendarDate(undefined, '2027-01-01')).toBe('2027-01-01')
-  // 结束用例
+    // 结束用例
   })
 })
 
@@ -224,7 +224,7 @@ describe('hasRoomSearchFilters', () => {
     expect(hasRoomSearchFilters({ checkinDate: '2027-01-09', checkoutDate: '2027-01-10' })).toBe(
       // 断言结果为 true
       true,
-    // 结束断言
+      // 结束断言
     )
     // 只给人数别名 guests → 也算筛选
     expect(hasRoomSearchFilters({ guests: '2' })).toBe(true)
@@ -232,6 +232,6 @@ describe('hasRoomSearchFilters', () => {
     expect(hasRoomSearchFilters({ guestCount: ['2'] })).toBe(true)
     // 纯空白的日期视为未填写，不算筛选（避免出现「清空筛选」按钮却点不动）
     expect(hasRoomSearchFilters({ checkinDate: '   ' })).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 })

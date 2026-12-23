@@ -45,6 +45,13 @@ import { addDays, countNights, nightDates } from '../../lib/date.ts'
  * 再在内存里用 `nightDates` 展开聚合，避免逐日查询造成 N+1。
  */
 
+import type { RevenueReport } from '../../../../../contracts/types.ts'
+
+export type { RevenueReport }
+export type RevenueByDate = RevenueReport['byDate'][number]
+export type RevenueByRoomType = RevenueReport['byRoomType'][number]
+export type ConvertedTotal = NonNullable<RevenueReport['converted']>
+
 // 报表区间上限（含首尾）：限制为一年，防止一次请求展开出超大数组把内存打爆。
 export const MAX_REPORT_DAYS = 366
 
@@ -56,70 +63,22 @@ const COUNTED_STATUSES = ['reserved', 'checked_in', 'checked_out'] as const
  * 按日的营收明细（前端画连续曲线的数据源）。
  * date 为该房晚日期（YYYY-MM-DD），nights 为当晚卖出的房晚数，amountCents 为门店本币分。
  */
-export interface RevenueByDate {
-  // 房晚日期（YYYY-MM-DD）。
-  date: string
-  // 当天的房晚数（多笔预订可叠在同一天）。
-  nights: number
-  // 当天的营收金额，单位为门店本币的整数分。
-  amountCents: number
-}
 
 /**
  * 按房型的营收明细（用于看哪个房型贡献最大）。
  * 字段名用 roomTypeId + roomTypeName，便于前端直接展示并支持按 id 下钻。
  */
-export interface RevenueByRoomType {
-  // 房型 id。
-  roomTypeId: string
-  // 房型名称（冗余取当前名称：首版不做历史名称快照）。
-  roomTypeName: string
-  // 该房型在区间内的房晚数。
-  nights: number
-  // 该房型的营收金额，单位为门店本币的整数分。
-  amountCents: number
-}
 
 /**
  * 折算后的合计（仅在请求了 displayCurrency 且与门店本币不同时才有意义）。
  * 同时回传使用的汇率，让前端能解释金额是怎么来的，也便于日后核对汇率变动。
  */
-export interface ConvertedTotal {
-  // 目标币种（请求的 displayCurrency）。
-  currency: string
-  // 本次使用的「1 CNY 兑换目标币数量」。
-  ratePerCny: number
-  // 折算后的合计金额，单位为目标币种的整数分。
-  totalCents: number
-}
 
 /**
  * 报表的完整响应体。
  * nights / reservations / totalCents 是汇总口径，byDate / byRoomType 是明细口径，
  * 三者由同一份聚合结果生成，因此必然自洽（totalCents 由 byDate 累加得出）。
  */
-export interface RevenueReport {
-  // 报表所属门店，前端据此确认数据范围（防止切店后误读）。
-  hotelId: string
-  // 金额口径币种：恒等于门店本币（hotels.currency）。
-  currency: string
-  // 统计起始日（含）。
-  from: string
-  // 统计截止日（含）。
-  to: string
-  // 区间内计入的总房晚数。
-  nights: number
-  // 区间内计入的预订笔数（按有交集且至少 1 个有效房晚计）。
-  reservations: number
-  // 门店本币合计金额（整数分），恒等于 byDate 各项之和。
-  totalCents: number
-  // 按日明细：from 到 to 每一天都有一项，无房晚的日期为 0。
-  byDate: RevenueByDate[]
-  // 按房型明细：按金额降序，便于直接展示 Top N。
-  byRoomType: RevenueByRoomType[]
-  // 折算合计：仅当请求了 displayCurrency 时存在。
-  converted?: ConvertedTotal
-}
 
 /**
  * 报表查询入参（由路由层解析门店后传入）。

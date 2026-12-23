@@ -49,6 +49,23 @@ interface ErrorBody {
   message: string
 }
 
+// 房态看板单条记录：只包含最小数据集（房间 ID、房号、房型 ID、楼层、状态）
+interface RoomStatusItem {
+  roomId: string
+  roomNumber: string
+  roomTypeId: string
+  floor: string
+  status: string
+}
+
+// 房态看板分页响应：items/total/page/pageSize
+interface RoomStatusPage {
+  items: RoomStatusItem[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 /** 经理可查看与维护的业务角色，与 docs/roles-and-permissions.md 一致。 */
 // 该白名单用于断言"经理视野内不应出现白名单外的角色"（尤其是 ops_admin）
 const BUSINESS_ROLES = ['housekeeping', 'room_attendant', 'front_desk', 'manager']
@@ -192,6 +209,98 @@ describe('角色权限矩阵', () => {
     const reservations = await attendant.request<ErrorBody>('GET', '/admin/reservations')
     assert.equal(reservations.status, 403)
     assert.equal(reservations.body.code, 'FORBIDDEN')
+  })
+
+  // 用例 2.5：房态看板的筛选参数按角色收窄，越权筛选必须 403 而不是静默忽略
+  test('房态看板按角色限制筛选参数，越权筛选返回 403 FORBIDDEN', async () => {
+    // 保洁：允许 date / floor / 分页
+    const hkAllowed = await housekeeping.request<RoomStatusPage>('GET', '/admin/room-status', {
+      query: `date=${today}&floor=2&page=1&pageSize=50`,
+    })
+    assert.equal(hkAllowed.status, 200)
+    // 楼层筛选确实生效
+    for (const item of hkAllowed.body.items) {
+      assert.equal(item.floor, '2')
+    }
+    // 响应只含最小数据集字段，不含客人、价格或员工字段
+    for (const item of hkAllowed.body.items) {
+      assert.deepEqual(Object.keys(item).sort(), [
+        'floor',
+        'roomId',
+        'roomNumber',
+        'roomTypeId',
+        'status',
+      ])
+    }
+
+    // 保洁：禁止按状态筛选 → 403 与可读中文文案
+    const hkStatus = await housekeeping.request<ErrorBody>('GET', '/admin/room-status', {
+      query: `date=${today}&status=occupied`,
+    })
+    assert.equal(hkStatus.status, 403)
+    assert.equal(hkStatus.body.code, 'FORBIDDEN')
+    assert.equal(
+      hkStatus.body.message,
+      '当前角色（保洁）无权按状态筛选房态，仅支持按楼层筛选',
+    )
+
+    // 保洁：禁止按房型筛选 → 403
+    const hkRoomType = await housekeeping.request<ErrorBody>('GET', '/admin/room-status', {
+      query: `date=${today}&roomTypeId=deluxe-king`,
+    })
+    assert.equal(hkRoomType.status, 403)
+    assert.equal(hkRoomType.body.code, 'FORBIDDEN')
+    assert.equal(
+      hkRoomType.body.message,
+      '当前角色（保洁）无权按房型筛选房态，仅支持按楼层筛选',
+    )
+
+    // 同时传多个越权参数：按固定顺序先报 roomTypeId，提示稳定可断言
+    const hkBoth = await housekeeping.request<ErrorBody>('GET', '/admin/room-status', {
+      query: `date=${today}&floor=2&roomTypeId=deluxe-king&status=occupied`,
+    })
+    assert.equal(hkBoth.status, 403)
+    assert.equal(
+      hkBoth.body.message,
+      '当前角色（保洁）无权按房型筛选房态，仅支持按楼层筛选',
+    )
+
+    // 客房服务员：允许 date / floor / status / 分页（种子数据 3 层 301 待清洁）
+    const attendantAllowed = await attendant.request<RoomStatusPage>('GET', '/admin/room-status', {
+      query: `date=${today}&floor=3&status=needs_cleaning&pageSize=50`,
+    })
+    assert.equal(attendantAllowed.status, 200)
+    assert.ok(attendantAllowed.body.items.length > 0)
+    for (const item of attendantAllowed.body.items) {
+      assert.equal(item.floor, '3')
+      assert.equal(item.status, 'needs_cleaning')
+    }
+
+    // 客房服务员：禁止按房型筛选 → 403
+    const attendantRoomType = await attendant.request<ErrorBody>('GET', '/admin/room-status', {
+      query: `date=${today}&roomTypeId=deluxe-king`,
+    })
+    assert.equal(attendantRoomType.status, 403)
+    assert.equal(attendantRoomType.body.code, 'FORBIDDEN')
+    assert.equal(
+      attendantRoomType.body.message,
+      '当前角色（客房服务员）无权按房型筛选房态，仅支持按楼层、状态筛选',
+    )
+
+    // 前台、经理、运维：允许全部筛选组合（种子数据 room-201：deluxe-king / 2 层 / 今天入住中）
+    const fullFilterQuery = `date=${today}&roomTypeId=deluxe-king&floor=2&status=occupied&pageSize=50`
+    for (const client of [frontDesk, manager, ops]) {
+      const allowed = await client.request<RoomStatusPage>('GET', '/admin/room-status', {
+        query: fullFilterQuery,
+      })
+      assert.equal(allowed.status, 200)
+      assert.ok(allowed.body.items.length > 0)
+      for (const item of allowed.body.items) {
+        assert.equal(item.roomTypeId, 'deluxe-king')
+        assert.equal(item.floor, '2')
+        assert.equal(item.status, 'occupied')
+      }
+    }
   })
 
   // 用例 3：前台的权限边界（有预订、无员工、无房型维护）

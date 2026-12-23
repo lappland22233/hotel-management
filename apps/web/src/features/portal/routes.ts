@@ -23,6 +23,8 @@ export const portalRoutes: RouteRecordRaw[] = [
     path: '/',
     // 布局组件懒加载：门户首屏需要它，但拆包仍可减少主包体积
     component: () => import('./components/PortalLayout.vue'),
+    // 公共侧暖色主题：子路由未声明 surface 时自动继承
+    meta: { surface: 'public' },
     // 子路由：相对父路径，构成 /、/rooms、/rooms/:roomTypeId
     children: [
       // 门户首页

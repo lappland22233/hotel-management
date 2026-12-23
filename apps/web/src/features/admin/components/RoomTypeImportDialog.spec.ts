@@ -31,7 +31,7 @@ const importRoomTypes = vi.fn()
 vi.mock('../api/admin-api', () => ({
   // 把导入调用转发到外部 mock
   importRoomTypes: (...args: unknown[]) => importRoomTypes(...args),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -52,7 +52,7 @@ function csvWithRows(count: number): string {
   const rows = Array.from({ length: count }, (_, index) => `,房型${index},大床,2,CNY,60000,true,`)
   // 拼接成完整 CSV 文本
   return [HEADER, ...rows].join('\n')
-// 结束 csvWithRows
+  // 结束 csvWithRows
 }
 
 // 让 input type=file 的 change 事件带上内容；jsdom 允许重写 files
@@ -65,9 +65,9 @@ function setFile(input: HTMLInputElement, name: string, content: string): void {
     value: [{ name, __content: content }],
     // configurable 允许后续用例再次重写
     configurable: true,
-  // 结束 defineProperty
+    // 结束 defineProperty
   })
-// 结束 setFile
+  // 结束 setFile
 }
 
 // 同步版 FileReader，避免测试等待真实异步读取
@@ -87,9 +87,9 @@ class FakeFileReader {
     this.result = file.__content ?? ''
     // 立即触发 onload，使组件在同一个 tick 内拿到结果
     this.onload?.()
-  // 结束 readAsText
+    // 结束 readAsText
   }
-// 结束 FakeFileReader
+  // 结束 FakeFileReader
 }
 
 // 挂载并等弹窗内容渲染完成（ElDialog 的内容在一次渲染之后才出现）
@@ -110,7 +110,7 @@ function textareaValue(wrapper: ReturnType<typeof mount>): string {
   const element = wrapper.find('textarea').element as HTMLTextAreaElement
   // 取出原生元素的 value
   return element.value
-// 返回文本内容
+  // 返回文本内容
 }
 
 // 按按钮文案点击，内部统一做存在性断言
@@ -123,7 +123,7 @@ async function clickButton(wrapper: ReturnType<typeof mount>, label: string): Pr
   await button!.trigger('click')
   // 等待点击引发的异步逻辑（校验或请求）完成
   await flushPromises()
-// 结束 clickButton
+  // 结束 clickButton
 }
 
 // 每个用例前重置导入接口并安装假 FileReader
@@ -132,7 +132,7 @@ beforeEach(() => {
   importRoomTypes.mockReset()
   // 用同步假实现替换全局 FileReader，避免真实异步 IO
   vi.stubGlobal('FileReader', FakeFileReader)
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局替换与 mock
@@ -141,7 +141,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   // 清空 mock 调用记录
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：导入弹窗的预检、预览、确认与失败处理
@@ -247,7 +247,7 @@ describe('RoomTypeImportDialog', () => {
       skipped: 1,
       // 1 条行级错误，带行号与原因
       errors: [{ line: 3, message: '容量必须是正整数' }],
-    // 结束预览结果
+      // 结束预览结果
     })
 
     // 挂载已打开的弹窗
@@ -285,7 +285,7 @@ describe('RoomTypeImportDialog', () => {
       skipped: 0,
       // 没有错误，因此「确认导入」按钮可用
       errors: [],
-    // 结束第一次结果
+      // 结束第一次结果
     })
     // 第二次调用（真实导入）返回实际写入统计
     importRoomTypes.mockResolvedValueOnce({
@@ -297,7 +297,7 @@ describe('RoomTypeImportDialog', () => {
       skipped: 0,
       // 没有错误
       errors: [],
-    // 结束第二次结果
+      // 结束第二次结果
     })
 
     // 挂载已打开的弹窗
@@ -340,7 +340,7 @@ describe('RoomTypeImportDialog', () => {
     importRoomTypes.mockRejectedValueOnce(
       // 服务端返回 400 与「CSV 格式不正确」
       new ApiError({ code: ErrorCode.VALIDATION_ERROR, message: 'CSV 格式不正确' }),
-    // 结束错误构造
+      // 结束错误构造
     )
 
     // 挂载已打开的弹窗

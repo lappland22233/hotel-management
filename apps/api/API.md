@@ -145,7 +145,7 @@ interface Session {
 
 | 方法与路径 | 权限 | 附加参数或请求体 | 成功响应 |
 | --- | --- | --- | --- |
-| `GET /admin/room-status` | 全部员工 | 必填 `date`，可选 `roomTypeId`、`floor`、`status` | 200 `Page<RoomStatusItem>` |
+| `GET /admin/room-status` | 全部员工 | 必填 `date`；筛选按角色限制：保洁仅 `floor`，客房服务员 `floor`、`status`，前台、经理、运维 `roomTypeId`、`floor`、`status`；传入不允许的筛选参数返回 403 `FORBIDDEN` | 200 `Page<RoomStatusItem>` |
 | `GET /admin/room-types` | 全部员工 | 分页 | 200 `Page<AdminRoomType>` |
 | `POST /admin/room-types` | 经理、运维 | `RoomTypeInput` | 201 `AdminRoomType` |
 | `PATCH /admin/room-types/:id` | 经理、运维 | `Partial<RoomTypeInput>` | 200 `AdminRoomType` |

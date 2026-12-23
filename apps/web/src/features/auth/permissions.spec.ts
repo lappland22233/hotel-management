@@ -30,7 +30,9 @@ import {
   hasPermission,
   // 多权限判定（全部满足）
   hasPermissions,
-// 结束导入
+  // 房态看板按角色的筛选能力
+  roomStatusFilterCapabilities,
+  // 结束导入
 } from './permissions'
 // 导入角色联合类型，保证夹具类型安全
 import type { StaffRole } from './api/types'
@@ -53,7 +55,7 @@ describe('ROLE_LABELS', () => {
       manager: '门店经理',
       // 运维管理员：平台级运营
       ops_admin: '运维管理员',
-    // 结束断言
+      // 结束断言
     })
   })
 })
@@ -74,7 +76,7 @@ describe('ROLE_PERMISSIONS', () => {
       expect(hasPermission(role, 'staff:view')).toBe(false)
       // 断言：没有审计日志权限
       expect(hasPermission(role, 'audit:view')).toBe(false)
-    // 结束循环
+      // 结束循环
     }
   })
 
@@ -98,7 +100,7 @@ describe('ROLE_PERMISSIONS', () => {
     expect(hasPermission('front_desk', 'staff:view')).toBe(false)
     // 断言：不能查看审计日志
     expect(hasPermission('front_desk', 'audit:view')).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：经理拥有全部业务权限，含审计与员工管理
@@ -191,9 +193,22 @@ describe('assignableRoles', () => {
       'front_desk',
       // 经理
       'manager',
-    // 结束候选列表断言
+      // 结束候选列表断言
     ])
     // 断言：经理不能把账号设为运维管理员，堵死提权路径
     expect(assignableRoles('manager')).not.toContain('ops_admin')
+  })
+})
+
+describe('roomStatusFilterCapabilities', () => {
+  it('与后端按角色的房态筛选限制一致', () => {
+    expect(roomStatusFilterCapabilities('housekeeping')).toEqual({ roomType: false, status: false })
+    expect(roomStatusFilterCapabilities('room_attendant')).toEqual({
+      roomType: false,
+      status: true,
+    })
+    expect(roomStatusFilterCapabilities('front_desk')).toEqual({ roomType: true, status: true })
+    expect(roomStatusFilterCapabilities('manager')).toEqual({ roomType: true, status: true })
+    expect(roomStatusFilterCapabilities('ops_admin')).toEqual({ roomType: true, status: true })
   })
 })

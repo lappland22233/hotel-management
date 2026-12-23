@@ -4,3 +4,9 @@ coverage
 *.local
 *.tsbuildinfo
 .DS_Store
+
+test-results
+playwright-report
+
+# 隔离彩蛋保持原样，不参与业务设计系统与格式化门禁
+src/features/auth/little-days

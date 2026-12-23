@@ -52,9 +52,9 @@ describe('BarChart', () => {
         ariaLabel: '按日营收柱状图：1 天，合计 ¥680.00',
         // valueFormatter 把「分」格式化成「元」用于展示
         valueFormatter: (value: number) => `¥${(value / 100).toFixed(2)}`,
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 取 svg 根节点
@@ -75,16 +75,18 @@ describe('BarChart', () => {
   // 用例：多点渲染与数据等量的柱子，并保持 5 条 Y 轴参考线
   it('多点渲染与数据等量的柱子，并保持 5 条 Y 轴参考线', () => {
     // 生成 12 天的连续数据
-    const data = Array.from({ length: 12 }, (_, index) =>
-      // 日期按 01..12 补齐两位，金额逐日递增 10000 分
-      point(`2027-01-${String(index + 1).padStart(2, '0')}`, (index + 1) * 10000),
-    // 结束数据生成
+    const data = Array.from(
+      { length: 12 },
+      (_, index) =>
+        // 日期按 01..12 补齐两位，金额逐日递增 10000 分
+        point(`2027-01-${String(index + 1).padStart(2, '0')}`, (index + 1) * 10000),
+      // 结束数据生成
     )
     // 挂载组件
     const wrapper = mount(BarChart, {
       // 传入 12 个数据点与整体描述
       props: { data, ariaLabel: '按日营收柱状图：12 天' },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 断言：柱子数量为 12，与数据量一致（不多不少）
@@ -102,16 +104,18 @@ describe('BarChart', () => {
   // 用例：X 轴标签最多 8 个，避免密集成片
   it('X 轴标签最多 8 个，避免密集成片', () => {
     // 生成 60 天的数据
-    const data = Array.from({ length: 60 }, (_, index) =>
-      // 日期在 1..28 之间循环，仅用于构造足够多的点
-      point(`2027-03-${String((index % 28) + 1).padStart(2, '0')}`, 1000),
-    // 结束数据生成
+    const data = Array.from(
+      { length: 60 },
+      (_, index) =>
+        // 日期在 1..28 之间循环，仅用于构造足够多的点
+        point(`2027-03-${String((index % 28) + 1).padStart(2, '0')}`, 1000),
+      // 结束数据生成
     )
     // 挂载组件
     const wrapper = mount(BarChart, {
       // 传入 60 个数据点
       props: { data, ariaLabel: '按日营收柱状图：60 天' },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 取出全部 X 轴刻度标签
@@ -125,16 +129,18 @@ describe('BarChart', () => {
   // 用例：超过 60 天时只保留参考线，不画 X 轴刻度标签
   it('超过 60 天时只保留参考线，不画 X 轴刻度标签', () => {
     // 生成 61 天的数据（刚好越过阈值）
-    const data = Array.from({ length: 61 }, (_, index) =>
-      // 日期循环生成，重点是数量而非真实日期
-      point(`2027-05-${String((index % 28) + 1).padStart(2, '0')}`, 1000),
-    // 结束数据生成
+    const data = Array.from(
+      { length: 61 },
+      (_, index) =>
+        // 日期循环生成，重点是数量而非真实日期
+        point(`2027-05-${String((index % 28) + 1).padStart(2, '0')}`, 1000),
+      // 结束数据生成
     )
     // 挂载组件
     const wrapper = mount(BarChart, {
       // 传入 61 个数据点
       props: { data, ariaLabel: '按日营收柱状图：61 天' },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 断言：X 轴标签为 0 个，极端密度下直接隐藏标签而不是挤在一起
@@ -157,9 +163,9 @@ describe('BarChart', () => {
         ariaLabel: '按日营收柱状图：1 天',
         // 格式化函数把分值直接拼成「N分」，便于断言文本
         valueFormatter: (value: number) => `${value}分`,
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 取出所有 Y 轴刻度文本

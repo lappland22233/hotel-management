@@ -29,22 +29,13 @@ import { purgeExpiredSessions } from '../../http/auth.ts'
 import type { AuthContext, StaffIdentity } from '../../http/auth.ts'
 // 角色类型：会话用户需要返回 role，供前端渲染菜单
 import type { StaffRole } from '../shared/roles.ts'
+import type { Session, SessionUser } from '../../../../../contracts/types.ts'
+
+export type { SessionUser }
+export type SessionPayload = Session
 
 /** 会话中的员工资料，与 API.md 的 `Session.user` 一致，不含密码与哈希。 */
 // 会话用户 DTO：只暴露前端渲染所需字段，绝不包含 password_hash
-export interface SessionUser {
-  // 员工主键
-  id: string
-  // 登录账号
-  username: string
-  // 显示姓名
-  displayName: string
-  // 岗位：前端据此决定菜单与按钮可见性
-  role: StaffRole
-  /** 员工所属门店；前端据此显示门店名并作为默认数据范围。 */
-  // 所属门店：多酒店隔离下，前端默认查询范围就是它
-  hotelId: string
-}
 
 /** 登录取到的会话信息：CSRF 令牌与会话 ID 只回给 HTTP 层，不落库到业务对象。 */
 // 签发会话的结果：路由层用 sessionId 写 Cookie、用 csrfToken 写响应体、用 expiresAt 设过期
@@ -61,12 +52,6 @@ export interface IssuedSession {
 
 /** `GET /auth/session` 的响应体。 */
 // 会话恢复响应：与登录响应的公共部分同形，前端可复用同一状态管理逻辑
-export interface SessionPayload {
-  // 当前登录员工
-  user: SessionUser
-  // 当前会话的 CSRF 令牌
-  csrfToken: string
-}
 
 // 登录查询行：包含 password_hash 与 enabled，二者都参与认证判定，但绝不外泄
 interface LoginRow {

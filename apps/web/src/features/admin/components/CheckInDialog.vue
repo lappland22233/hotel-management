@@ -324,7 +324,7 @@ async function submit(): Promise<void> {
 
 /* 错误文案：使用维护状态色（警示红）突出提交失败 */
 .check-in__error {
-  color: var(--color-status-maintenance);
+  color: var(--color-danger);
   font-size: var(--font-size-body-sm);
 }
 </style>

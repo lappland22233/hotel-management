@@ -49,7 +49,7 @@ function stubPortalEnv(): void {
   vi.stubEnv('VITE_HOTEL_NAME', '联调酒店')
   // 联系邮箱，首页与详情页应展示
   vi.stubEnv('VITE_HOTEL_EMAIL', 'booking@example.test')
-// 结束 stubPortalEnv
+  // 结束 stubPortalEnv
 }
 
 // 挂载门户：真实路由 + 整个 App
@@ -75,9 +75,9 @@ async function mountPortal() {
       await router.push(path)
       // 等待页面渲染与请求完成
       await flushPromises()
-    // 结束 open
+      // 结束 open
     },
-  // 结束 mountPortal
+    // 结束 mountPortal
   }
 }
 
@@ -103,7 +103,7 @@ const baseRoom = {
   currency: 'CNY',
   // 可售
   available: true,
-// 结束夹具
+  // 结束夹具
 }
 
 // 用例：门户按契约显示联系方式、参考价格、可售与错误状态（一次跑通全部关键渲染分支）
@@ -130,7 +130,7 @@ it('门户按契约显示联系方式、参考价格、可售与错误状态', a
       if (hotelId !== null) {
         // 收集起来，稍后断言
         hotelIds.push(hotelId)
-      // 结束 if
+        // 结束 if
       }
       // 读取人数参数，用于模拟不同错误场景
       const guests = url.searchParams.get('guestCount')
@@ -138,7 +138,7 @@ it('门户按契约显示联系方式、参考价格、可售与错误状态', a
       if (url.pathname.endsWith('/king')) {
         // 返回房型详情
         return Promise.resolve(Response.json(baseRoom))
-      // 结束 if
+        // 结束 if
       }
       // 5 人时返回 429，模拟限流
       if (guests === '5') {
@@ -150,17 +150,17 @@ it('门户按契约显示联系方式、参考价格、可售与错误状态', a
             { code: 'RATE_LIMITED', message: '查询过于频繁' },
             // Retry-After 15 秒
             { status: 429, headers: { 'Retry-After': '15' } },
-          // 结束 Response.json
+            // 结束 Response.json
           ),
-        // 结束 Promise
+          // 结束 Promise
         )
-      // 结束 if
+        // 结束 if
       }
       // 6 人时直接抛错，模拟网络中断
       if (guests === '6') {
         // reject 一个普通 Error
         return Promise.reject(new Error('模拟网络连接失败'))
-      // 结束 if
+        // 结束 if
       }
       // 其他情况：入住日为 2027-01-08 时视为售罄（available=false）
       const available = url.searchParams.get('checkinDate') !== '2027-01-08'
@@ -168,9 +168,9 @@ it('门户按契约显示联系方式、参考价格、可售与错误状态', a
       const items = guests === '2' ? [{ ...baseRoom, available }] : []
       // 返回分页结构
       return Promise.resolve(Response.json({ items, total: items.length, page: 1, pageSize: 20 }))
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户并取出句柄
@@ -252,11 +252,11 @@ it('门户按契约显示联系方式、参考价格、可售与错误状态', a
     expect(paths).toContain('/api/v1/public/room-types/king')
     // 断言：没有请求酒店信息接口（酒店信息来自构建期配置，不必运行时再取）
     expect(paths).not.toContain('/api/v1/public/hotel')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -278,7 +278,7 @@ it('详情未指定人数时不发送 guestCount，容量 1 的房型可正常�
     bedType: '1 张单人床',
     // 容量 1（验证单人房不会被误判为不可选）
     capacity: 1,
-  // 结束夹具
+    // 结束夹具
   }
   // 替换全局 fetch
   vi.stubGlobal(
@@ -296,15 +296,15 @@ it('详情未指定人数时不发送 guestCount，容量 1 的房型可正常�
         return Promise.resolve(
           // 错误体为 NOT_FOUND
           Response.json({ code: 'NOT_FOUND', message: '未找到该房型' }, { status: 404 }),
-        // 结束 Response.json
+          // 结束 Response.json
         )
-      // 结束 if
+        // 结束 if
       }
       // 否则正常返回单人房详情
       return Promise.resolve(Response.json(singleRoom))
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户
@@ -319,7 +319,7 @@ it('详情未指定人数时不发送 guestCount，容量 1 的房型可正常�
     const detailRequest = requests.find(
       // 按详情路径精确匹配
       (url) => url.pathname === '/api/v1/public/room-types/single-room',
-    // 结束查找
+      // 结束查找
     )
     // 断言：没有 guestCount 参数
     expect(detailRequest?.searchParams.has('guestCount')).toBe(false)
@@ -329,11 +329,11 @@ it('详情未指定人数时不发送 guestCount，容量 1 的房型可正常�
     expect(wrapper.text()).toContain('单人房')
     // 断言：不展示 404 提示，说明未带人数且请求成功
     expect(wrapper.text()).not.toContain('未找到该房型')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -355,9 +355,9 @@ it('站内导航清空查询串时与首次加载使用同一套默认日期', a
       requests.push(url)
       // 统一返回一条房型
       return Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 }))
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户并取出 router 与 open
@@ -389,11 +389,11 @@ it('站内导航清空查询串时与首次加载使用同一套默认日期', a
     expect(router.currentRoute.value.fullPath).toBe('/rooms')
     // 断言：请求页码为 1
     expect(lastRequest?.searchParams.get('page')).toBe('1')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -419,15 +419,15 @@ it('页码写入列表 URL，详情返回链接保留筛选条件与页码', asy
         return Promise.resolve(
           // 错误体为 NOT_FOUND
           Response.json({ code: 'NOT_FOUND', message: '未找到该房型' }, { status: 404 }),
-        // 结束 Response.json
+          // 结束 Response.json
         )
-      // 结束 if
+        // 结束 if
       }
       // 列表请求返回第 2 页的数据（total=45，共 3 页）
       return Promise.resolve(Response.json({ items: [baseRoom], total: 45, page: 2, pageSize: 20 }))
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户
@@ -471,11 +471,11 @@ it('页码写入列表 URL，详情返回链接保留筛选条件与页码', asy
     expect(backHref.searchParams.get('guestCount')).toBe('2')
     // 断言：保留页码，用户不会丢失浏览位置
     expect(backHref.searchParams.get('page')).toBe('2')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -488,12 +488,13 @@ it('URL 回到默认值时重置表单并清除旧校验错误', async () => {
     // 指定全局名
     'fetch',
     // 桩函数始终返回一页数据
-    vi.fn(() =>
-      // 一条房型
-      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
-    // 结束桩函数
+    vi.fn(
+      () =>
+        // 一条房型
+        Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+      // 结束桩函数
     ),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户并取出 router 与 open
@@ -523,7 +524,7 @@ it('URL 回到默认值时重置表单并清除旧校验错误', async () => {
     await vi.waitFor(() => {
       // 断言：出现离店日校验错误
       expect(wrapper.find('.el-form-item__error').exists()).toBe(true)
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 点击顶部「房型」清空查询串，解析结果与父级旧值相同，但表单仍应恢复默认日期
@@ -536,13 +537,13 @@ it('URL 回到默认值时重置表单并清除旧校验错误', async () => {
     await vi.waitFor(() => {
       // 断言：错误提示被清除，用户不会被已不成立的错误卡住
       expect(wrapper.find('.el-form-item__error').exists()).toBe(false)
-    // 结束 waitFor
+      // 结束 waitFor
     })
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -566,9 +567,9 @@ it('翻页时保留未提交的表单草稿', async () => {
       const page = Number(url.searchParams.get('page') ?? 1)
       // 按页码返回数据，total=45
       return Promise.resolve(Response.json({ items: [baseRoom], total: 45, page, pageSize: 20 }))
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户并取出 open
@@ -606,11 +607,11 @@ it('翻页时保留未提交的表单草稿', async () => {
     expect(lastListRequest?.searchParams.get('page')).toBe('2')
     // 断言：请求人数仍是已提交的 2（草稿未生效，符合「提交才查询」的语义）
     expect(lastListRequest?.searchParams.get('guestCount')).toBe('2')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -623,12 +624,13 @@ it('首页导航提供员工登录入口', async () => {
     // 指定全局名
     'fetch',
     // 桩函数返回一页数据
-    vi.fn(() =>
-      // 一条房型
-      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
-    // 结束桩函数
+    vi.fn(
+      () =>
+        // 一条房型
+        Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+      // 结束桩函数
     ),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户
@@ -646,11 +648,11 @@ it('首页导航提供员工登录入口', async () => {
     expect(loginLink.text()).toBe('员工登录')
     // 断言：指向 /login，登录后按角色进入后台
     expect(loginLink.attributes('href')).toBe('/login')
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -663,12 +665,13 @@ it('首页查询表单提交后进入房型列表并携带日期与人数', asyn
     // 指定全局名
     'fetch',
     // 桩函数返回一页数据
-    vi.fn(() =>
-      // 一条房型
-      Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
-    // 结束桩函数
+    vi.fn(
+      () =>
+        // 一条房型
+        Promise.resolve(Response.json({ items: [baseRoom], total: 1, page: 1, pageSize: 20 })),
+      // 结束桩函数
     ),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
 
   // 挂载门户并取出 router
@@ -686,7 +689,7 @@ it('首页查询表单提交后进入房型列表并携带日期与人数', asyn
       checkoutDate: string
       // 人数
       guestCount: number
-    // 结束类型
+      // 结束类型
     }
     // 入住日设为 01-09
     model.checkinDate = '2027-01-09'
@@ -705,7 +708,7 @@ it('首页查询表单提交后进入房型列表并携带日期与人数', asyn
     await vi.waitFor(() => {
       // 断言：已进入房型列表页
       expect(router.currentRoute.value.name).toBe('portal-room-list')
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 断言：地址栏携带用户填写的日期与人数
@@ -716,12 +719,12 @@ it('首页查询表单提交后进入房型列表并携带日期与人数', asyn
       checkoutDate: '2027-01-11',
       // 人数以字符串形式进入 query
       guestCount: '3',
-    // 结束断言
+      // 结束断言
     })
-  // 结束 try
+    // 结束 try
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })

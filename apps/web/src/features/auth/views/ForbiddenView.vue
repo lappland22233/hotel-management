@@ -116,7 +116,7 @@ async function handleLogout(): Promise<void> {
 
 /* 状态码文字：用「维护」语义色突出 403，与页面主色区分 */
 .forbidden-card__code {
-  color: var(--color-status-maintenance);
+  color: var(--color-danger);
   font-size: var(--font-size-title);
   font-weight: 600;
 }

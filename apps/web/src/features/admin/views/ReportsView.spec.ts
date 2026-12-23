@@ -53,7 +53,7 @@ vi.mock('@/features/auth/session', () => ({
     role: 'manager',
     // 所属门店 h1
     hotelId: 'h1',
-  // 结束用户对象
+    // 结束用户对象
   }),
   // CSRF 令牌
   currentCsrfToken: () => 'csrf',
@@ -67,7 +67,7 @@ vi.mock('@/features/auth/session', () => ({
   logout: vi.fn(),
   // 重置会话
   resetSession: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 请求记录类型：保存每次 fetch 的 URL 与 init
@@ -109,7 +109,7 @@ const report = {
     { date: '2027-01-01', nights: 10, amountCents: 1000000 },
     // 1 月 2 日：5 晚 / 5,000.00 元
     { date: '2027-01-02', nights: 5, amountCents: 500000 },
-  // 结束按日分组
+    // 结束按日分组
   ],
   // 按房型分组
   byRoomType: [
@@ -117,9 +117,9 @@ const report = {
     { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 8000000 },
     // 标准双床房：40 晚 / 40,000.00 元
     { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 4000000 },
-  // 结束按房型分组
+    // 结束按房型分组
   ],
-// 结束夹具
+  // 结束夹具
 }
 
 // 构造 JSON 响应：同时实现 json 与 text，兼容组件的两种读取方式
@@ -136,7 +136,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     json: async () => body,
     // text 返回序列化后的 body
     text: async () => JSON.stringify(body),
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -154,7 +154,7 @@ function csvResponse(body: string): Response {
     json: async () => ({}),
     // text 返回 CSV 文本
     text: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -176,13 +176,13 @@ function stubFetch(): void {
       if (path.endsWith('/admin/hotels')) {
         // 返回 hotelsBody（切店用例会替换成多门店）
         return jsonResponse(hotelsBody)
-      // 结束 if
+        // 结束 if
       }
       // 命中导出接口
       if (path.endsWith('/admin/reports/revenue/export')) {
         // 返回 CSV 响应
         return csvResponse('date,amount\n2027-01-01,10000')
-      // 结束 if
+        // 结束 if
       }
       // 命中报表接口
       if (path.endsWith('/admin/reports/revenue')) {
@@ -190,38 +190,42 @@ function stubFetch(): void {
         const handler = revenueResponses.shift()
         // 有预设就用预设，否则回落到默认报表
         return handler ? handler() : jsonResponse(report)
-      // 结束 if
+        // 结束 if
       }
       // 其余接口返回空对象，保证页面初始化不报错
       return jsonResponse({})
-    // 结束桩函数
+      // 结束桩函数
     }),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 /** 报表请求（不含导出与门店）的 URL 列表 */
 // 报表请求（不含导出与门店）的 URL 列表
 function revenueCalls(): URL[] {
   // 遍历所有调用
-  return calls
-    // 解析成 URL
-    .map((call) => new URL(call.url, 'http://localhost'))
-    // 只保留报表接口
-    .filter((url) => url.pathname.endsWith('/admin/reports/revenue'))
-// 结束 revenueCalls
+  return (
+    calls
+      // 解析成 URL
+      .map((call) => new URL(call.url, 'http://localhost'))
+      // 只保留报表接口
+      .filter((url) => url.pathname.endsWith('/admin/reports/revenue'))
+  )
+  // 结束 revenueCalls
 }
 
 // 导出请求的 URL 列表
 function exportCalls(): URL[] {
   // 遍历所有调用
-  return calls
-    // 解析成 URL
-    .map((call) => new URL(call.url, 'http://localhost'))
-    // 只保留导出接口
-    .filter((url) => url.pathname.endsWith('/admin/reports/revenue/export'))
-// 结束 exportCalls
+  return (
+    calls
+      // 解析成 URL
+      .map((call) => new URL(call.url, 'http://localhost'))
+      // 只保留导出接口
+      .filter((url) => url.pathname.endsWith('/admin/reports/revenue/export'))
+  )
+  // 结束 exportCalls
 }
 
 // 挂载共享配置：注册 Element Plus
@@ -243,7 +247,7 @@ async function mountView() {
   await flushPromises()
   // 返回 wrapper
   return wrapper
-// 结束 mountView
+  // 结束 mountView
 }
 
 /** 报表总金额的展示节点（`MoneyText` 是页面唯一的金额出口，带 data-* 便于断言） */
@@ -251,7 +255,7 @@ async function mountView() {
 function moneyText(wrapper: VueWrapper) {
   // 定位金额节点
   return wrapper.find('.money-text')
-// 结束 moneyText
+  // 结束 moneyText
 }
 
 /** 打开币种下拉并读取选项文案（选项挂在 body 上的浮层里） */
@@ -267,9 +271,9 @@ async function openCurrencyOptions(wrapper: VueWrapper): Promise<string[]> {
   return Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).map(
     // 去空格后的文本
     (item) => item.textContent?.trim() ?? '',
-  // 结束映射
+    // 结束映射
   )
-// 结束 openCurrencyOptions
+  // 结束 openCurrencyOptions
 }
 
 // 每个用例前重置请求记录、响应队列与各类全局状态
@@ -290,7 +294,7 @@ beforeEach(() => {
   resetExchangeRates()
   // 安装 fetch stub
   stubFetch()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩与状态
@@ -303,7 +307,7 @@ afterEach(() => {
   resetHotelStore()
   // 重置汇率全局状态
   resetExchangeRates()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：ReportsView 默认区间、筛选、导出、状态与币种
@@ -344,7 +348,7 @@ describe('ReportsView', () => {
     expect(wrapper.findAll('.bar-chart__bar')).toHaveLength(2)
     // 断言：按房型图有 2 条横条，与 byRoomType 条数一致
     expect(wrapper.findAll('.hbar-chart__bar')).toHaveLength(2)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：切换展示币种触发新请求并带上 displayCurrency
@@ -371,7 +375,7 @@ describe('ReportsView', () => {
     expect(urls[1]?.searchParams.get('displayCurrency')).toBe('USD')
     // 断言：日期区间保持不变，只改了展示币种
     expect(urls[1]?.searchParams.get('from')).toBe(urls[0]?.searchParams.get('from'))
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：切换日期区间触发新请求，参数随区间变化
@@ -394,7 +398,7 @@ describe('ReportsView', () => {
     expect(last?.searchParams.get('from')).toBe('2027-02-01')
     // 断言：区间终点已变为 2027-02-10
     expect(last?.searchParams.get('to')).toBe('2027-02-10')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：导出带当前筛选与 format=csv，文件名按区间命名
@@ -408,11 +412,11 @@ describe('ReportsView', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       // 在任何锚点上调用
       this: HTMLAnchorElement,
-    // 结束 this 类型 Rutherford
+      // 结束 this 类型 Rutherford
     ) {
       // 记录本次下载的文件名
       downloads.push(this.download)
-    // 结束 mockImplementation
+      // 结束 mockImplementation
     })
     // 伪造 createObjectURL，避免 jsdom 缺少实现
     const createObjectURL = vi.fn(() => 'blob:mock-report')
@@ -445,7 +449,7 @@ describe('ReportsView', () => {
     expect(downloads).toEqual([`营收报表-${from}-${to}.csv`])
     // 断言：确实创建了对象 URL（走 Blob 下载）
     expect(createObjectURL).toHaveBeenCalled()
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：空结果显示空态，不画空坐标轴
@@ -468,9 +472,9 @@ describe('ReportsView', () => {
           byDate: [],
           // 按房型分组为空
           byRoomType: [],
-        // 结束报表构造
+          // 结束报表构造
         }),
-    // 结束响应队列
+      // 结束响应队列
     ]
 
     // 挂载报表页
@@ -478,9 +482,12 @@ describe('ReportsView', () => {
 
     // 断言：展示空态文案「该区间内还没有营收数据」
     expect(wrapper.text()).toContain('该区间内还没有营收数据')
-    // 断言：没有 svg[role=img]，说明不画空坐标轴
-    expect(wrapper.findAll('svg[role="img"]')).toHaveLength(0)
-  // 结束用例
+    // 断言：没有参与绘图的 svg[role=img]（空态插画带 aria-hidden，允许存在）
+    const chartSvgs = wrapper
+      .findAll('svg[role="img"]')
+      .filter((node) => node.attributes('aria-hidden') !== 'true')
+    expect(chartSvgs).toHaveLength(0)
+    // 结束用例
   })
 
   // 用例：400 时提示日期区间不合法
@@ -489,7 +496,7 @@ describe('ReportsView', () => {
     revenueResponses = [
       // 后端提示起始日晚于截止日
       () => jsonResponse({ code: 'VALIDATION_ERROR', message: '起始日晚于截止日' }, 400),
-    // 结束响应队列
+      // 结束响应队列
     ]
 
     // 挂载报表页
@@ -499,7 +506,7 @@ describe('ReportsView', () => {
     expect(wrapper.text()).toContain('请求失败')
     // 断言：给出可操作的原因「日期区间不合法」
     expect(wrapper.text()).toContain('日期区间不合法')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：403 时提示缺少 report:view 权限
@@ -512,7 +519,7 @@ describe('ReportsView', () => {
 
     // 断言：明确提示没有查看营收报表的权限，而不是通用错误
     expect(wrapper.text()).toContain('没有查看营收报表的权限')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：网络失败与 400/403 文案区分
@@ -523,9 +530,9 @@ describe('ReportsView', () => {
       () => {
         // 抛 TypeError 模拟断网
         throw new TypeError('Failed to fetch')
-      // 结束抛错函数
+        // 结束抛错函数
       },
-    // 结束响应队列
+      // 结束响应队列
     ]
 
     // 挂载报表页
@@ -537,7 +544,7 @@ describe('ReportsView', () => {
     expect(wrapper.text()).not.toContain('日期区间不合法')
     // 断言：也不混淆为权限不足
     expect(wrapper.text()).not.toContain('没有查看营收报表的权限')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：慢的旧响应不会覆盖新筛选的结果（竞态保护）
@@ -552,11 +559,11 @@ describe('ReportsView', () => {
         new Promise<Response>((resolve) => {
           // 保存 resolve，供稍后放行
           releaseFirst = resolve
-        // 结束 Promise 构造
+          // 结束 Promise 构造
         }),
       // 第二次响应：金额为 999900 分
       () => jsonResponse({ ...report, totalCents: 999900 }),
-    // 结束响应队列
+      // 结束响应队列
     ]
 
     // 挂载报表页
@@ -587,7 +594,7 @@ describe('ReportsView', () => {
     expect(wrapper.text()).toContain(formatCurrency(999900, 'CNY'))
     // 断言：绝不能回退成旧金额 12000000
     expect(wrapper.text()).not.toContain(formatCurrency(12000000, 'CNY'))
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：USD 门店报表默认按报表币种展示，不出现 CNY 换算
@@ -620,7 +627,7 @@ describe('ReportsView', () => {
     // 下拉占位文案说明当前报表币种
     // 断言：下拉占位为「USD（本币）」
     expect(wrapper.findComponent(ElSelect).props('placeholder')).toBe('USD（本币）')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：手动选择 CNY 后才换算并标注「估算」
@@ -631,7 +638,7 @@ describe('ReportsView', () => {
       baseCurrency: 'CNY',
       // USD 汇率 7.2
       rates: [{ currency: 'USD', ratePerCny: 7.2, updatedAt: '2027-01-01T00:00:00.000Z' }],
-    // 结束汇率配置
+      // 结束汇率配置
     })
     // 报表币种与门店币种无关：切币种不会让服务端改回 CNY
     // 第一次请求（本币）返回 USD 报表
@@ -666,7 +673,7 @@ describe('ReportsView', () => {
     expect(wrapper.text()).toContain(formatCurrency(Math.round(12000000 / 7.2), 'CNY'))
     // 断言：第二次报表请求带上 displayCurrency=CNY（由页面下发，服务端也会换算）
     expect(revenueCalls()[1]?.searchParams.get('displayCurrency')).toBe('CNY')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：币种下拉包含报表币种，即便汇率表里没有它
@@ -689,7 +696,7 @@ describe('ReportsView', () => {
     expect(options).toContain('CNY')
     // 断言：选项去重后数量不变，避免出现重复币种
     expect(new Set(options).size).toBe(options.length)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：切换门店后重置手动币种，默认展示新门店的报表币种
@@ -700,7 +707,7 @@ describe('ReportsView', () => {
       baseCurrency: 'CNY',
       // USD 汇率 7.2
       rates: [{ currency: 'USD', ratePerCny: 7.2, updatedAt: '2027-01-01T00:00:00.000Z' }],
-    // 结束汇率配置
+      // 结束汇率配置
     })
     // 门店列表改为两家：CNY 门店与 USD 门店
     hotelsBody = [
@@ -708,7 +715,7 @@ describe('ReportsView', () => {
       { id: 'h1', name: '上海示例酒店', enabled: true, currency: 'CNY' },
       // 纽约示例酒店（USD）
       { id: 'h2', name: '纽约示例酒店', enabled: true, currency: 'USD' },
-    // 结束门店列表
+      // 结束门店列表
     ]
     // 三次响应：本币查询、手动切 USD 查询、切店后新门店查询
     revenueResponses = [
@@ -718,7 +725,7 @@ describe('ReportsView', () => {
       () => jsonResponse({ ...report, currency: 'CNY' }),
       // 切到 h2 后返回 USD 报表
       () => jsonResponse({ ...report, hotelId: 'h2', currency: 'USD' }),
-    // 结束响应队列
+      // 结束响应队列
     ]
 
     // 挂载报表页
@@ -769,9 +776,9 @@ describe('ReportsView', () => {
     // 重置后不再回传上一家门店的币种
     // 断言：最后一次请求没有 displayCurrency 参数
     expect(revenueCalls().at(-1)?.searchParams.get('displayCurrency')).toBeNull()
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 /** 切换展示币种（与服务端返回 `converted` 的场景配合使用） */
@@ -804,7 +811,7 @@ function barValues(wrapper: VueWrapper, selector: string): number[] {
     const amount = text.includes('：') ? text.slice(text.indexOf('：') + 1) : text
     // 换算成「分」返回
     return centsFromText(amount)
-  // 结束映射
+    // 结束映射
   })
 }
 
@@ -833,7 +840,7 @@ const convertedReport = {
     { date: '2027-01-01', nights: 10, amountCents: 10000000 },
     // 1 月 2 日 115,827.34 元
     { date: '2027-01-02', nights: 5, amountCents: 11582734 },
-  // 结束按日分组
+    // 结束按日分组
   ],
   // 按房型分组
   byRoomType: [
@@ -841,7 +848,7 @@ const convertedReport = {
     { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 15000000 },
     // 标准双床房 65,827.34 元
     { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 6582734 },
-  // 结束按房型分组
+    // 结束按房型分组
   ],
   // 后端已折算的结果：币种 USD、汇率 0.139、折算后合计 3,000,000 分
   converted: { currency: 'USD', ratePerCny: 0.139, totalCents: 3000000 },
@@ -859,14 +866,14 @@ describe('ReportsView 后端折算金额', () => {
       rates: [
         // 故意用旧汇率 0.278，验证前端不会用它重算
         { currency: 'USD', ratePerCny: STALE_USD_RATE, updatedAt: '2026-12-01T00:00:00.000Z' },
-      // USD 汇率
+        // USD 汇率
       ],
-    // 结束汇率配置
+      // 结束汇率配置
     })
     // 首次（本币）与切到 USD 后各一次，两次都是同一份「后端已折算」的响应
     // 预设两次响应
     revenueResponses = [() => jsonResponse(convertedReport), () => jsonResponse(convertedReport)]
-  // 结束 beforeEach
+    // 结束 beforeEach
   })
 
   // 用例：刷新后 KPI 用 converted.totalCents，不用缓存汇率重算
@@ -901,7 +908,7 @@ describe('ReportsView 后端折算金额', () => {
     expect(charts[1]?.attributes('aria-label')).toContain(formatCurrency(3000000, 'USD'))
     // 断言：按房型图不得出现旧汇率算出的金额
     expect(charts[1]?.attributes('aria-label')).not.toContain(formatCurrency(6000000, 'USD'))
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：图表金额按比例折算，合计严格等于 KPI（不留取整尾差）
@@ -917,7 +924,7 @@ describe('ReportsView 后端折算金额', () => {
     expect(barSum(wrapper, '.bar-chart__bar title')).toBe(3000000)
     // 断言：按房型图所有横条金额之和同样严格等于 3,000,000 分
     expect(barSum(wrapper, '.hbar-chart__value')).toBe(3000000)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：没有 converted 时按报表币种原样展示（回归）
@@ -942,7 +949,7 @@ describe('ReportsView 后端折算金额', () => {
     expect(wrapper.text()).toContain(formatCurrency(12000000, 'USD'))
     // 断言：没有「按设置汇率估算」提示
     expect(wrapper.text()).not.toContain('按设置汇率估算')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：totalCents 为 0 时图表不出现除零或 NaN
@@ -963,7 +970,7 @@ describe('ReportsView 后端折算金额', () => {
       byRoomType: [{ roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 0, amountCents: 0 }],
       // converted 的合计也为 0
       converted: { currency: 'USD', ratePerCny: 0.139, totalCents: 0 },
-    // 结束空报表构造
+      // 结束空报表构造
     }
     // 两次响应都用空报表
     revenueResponses = [() => jsonResponse(emptyReport), () => jsonResponse(emptyReport)]
@@ -983,9 +990,9 @@ describe('ReportsView 后端折算金额', () => {
     expect(barSum(wrapper, '.bar-chart__bar title')).toBe(0)
     // 断言：按房型图合计也为 0
     expect(barSum(wrapper, '.hbar-chart__value')).toBe(0)
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 /**
@@ -1006,7 +1013,7 @@ const tailDiffReport = {
     { date: '2027-01-02', nights: 5, amountCents: 3333 },
     // 1 月 3 日
     { date: '2027-01-03', nights: 5, amountCents: 3334 },
-  // 结束按日分组
+    // 结束按日分组
   ],
   // 按房型分组：3334 / 3334 / 3332 分
   byRoomType: [
@@ -1016,7 +1023,7 @@ const tailDiffReport = {
     { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 3334 },
     // 商务套房
     { roomTypeId: 'rt3', roomTypeName: '商务套房', nights: 40, amountCents: 3332 },
-  // 结束按房型分组
+    // 结束按房型分组
   ],
   // converted：USD，汇率 0.15，折算后合计 15,002 分
   converted: { currency: 'USD', ratePerCny: 0.15, totalCents: 15002 },
@@ -1032,11 +1039,11 @@ describe('ReportsView 图表尾差分配', () => {
       baseCurrency: 'CNY',
       // USD 汇率 0.15
       rates: [{ currency: 'USD', ratePerCny: 0.15, updatedAt: '2026-12-01T00:00:00.000Z' }],
-    // 结束汇率配置
+      // 结束汇率配置
     })
     // 两次响应都用尾差报表
     revenueResponses = [() => jsonResponse(tailDiffReport), () => jsonResponse(tailDiffReport)]
-  // 结束 beforeEach
+    // 结束 beforeEach
   })
 
   // 用例：按日与按房型的折算金额合计都严格等于 converted.totalCents
@@ -1070,7 +1077,7 @@ describe('ReportsView 图表尾差分配', () => {
     expect(wrapper.text()).not.toContain('150.03')
     // 断言：也不出现 15,003 分的金额
     expect(wrapper.text()).not.toContain(formatCurrency(15003, 'USD'))
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：折算可整除时每组都是精确值，尾差为 0
@@ -1087,7 +1094,7 @@ describe('ReportsView 图表尾差分配', () => {
         { date: '2027-01-01', nights: 10, amountCents: 5000 },
         // 1 月 2 日
         { date: '2027-01-02', nights: 5, amountCents: 5000 },
-      // 结束按日分组
+        // 结束按日分组
       ],
       // 按房型分组：6000 / 4000
       byRoomType: [
@@ -1095,11 +1102,11 @@ describe('ReportsView 图表尾差分配', () => {
         { roomTypeId: 'rt1', roomTypeName: '高级大床房', nights: 80, amountCents: 6000 },
         // 标准双床房
         { roomTypeId: 'rt2', roomTypeName: '标准双床房', nights: 40, amountCents: 4000 },
-      // 结束按房型分组
+        // 结束按房型分组
       ],
       // converted：USD，汇率 0.15，合计 15,000 分
       converted: { currency: 'USD', ratePerCny: 0.15, totalCents: 15000 },
-    // 结束报表构造
+      // 结束报表构造
     }
     // 两次响应都用该报表
     revenueResponses = [() => jsonResponse(exactReport), () => jsonResponse(exactReport)]
@@ -1117,7 +1124,7 @@ describe('ReportsView 图表尾差分配', () => {
     expect(barSum(wrapper, '.bar-chart__bar title')).toBe(15000)
     // 断言：按房型图合计严格等于 15,000 分
     expect(barSum(wrapper, '.hbar-chart__value')).toBe(15000)
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

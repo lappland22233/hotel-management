@@ -6,7 +6,7 @@
  */
 // 组合式 API：computed 派生筛选/空态，ref 保存列表与筛选条件，watch 监听翻页与门店切换
 import { computed, onMounted, ref, watch } from 'vue'
-// Element Plus 组件按需显式引入：表格、分页、日期选择、下拉、弹窗与标签
+// Element Plus 组件按需显式引入：表格、日期选择、下拉、弹窗与标签
 import {
   ElButton,
   ElDatePicker,
@@ -14,7 +14,6 @@ import {
   ElEmpty,
   ElMessage,
   ElOption,
-  ElPagination,
   ElSelect,
   ElTable,
   ElTableColumn,
@@ -25,8 +24,11 @@ import {
 import { ROLE_LABELS } from '@/features/auth/permissions'
 // 角色枚举类型：仅用于模板里的类型断言，避免索引 ROLE_LABELS 时报类型错误
 import type { StaffRole } from '@/features/auth/api/types'
-// 通用异步容器：统一渲染加载中/错误/空态三件套，避免每个页面重复写 v-if 链
-import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头、筛选栏与数据表格卡片：共享后台页面模式
+import PageHeader from '@/shared/PageHeader.vue'
+import FilterBar from '@/shared/FilterBar.vue'
+import FilterField from '@/shared/FilterField.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
 // CSV 下载工具：负责 Blob 生成与触发浏览器下载，页面只关心文件名与内容
 import { downloadCsv } from '@/shared/csv'
 // 错误描述工具：把网络/后端错误统一转成可直接展示的中文文案
@@ -197,23 +199,13 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 <template>
   <section class="audit">
-    <!-- 页头：标题 + 一句话说明日志口径与脱敏策略，减少运维误读 -->
-    <header class="audit__header">
-      <!-- 页面标题 -->
-      <h2 class="audit__title">审计日志</h2>
-      <!-- 说明文案：点明只记录写操作、详情已脱敏（不含密码） -->
-      <p class="audit__hint">
-        记录管理后台写操作的操作人、目标与结果，用于交叉审计；详情已脱敏，不含密码。
-      </p>
-    </header>
+    <PageHeader
+      title="审计日志"
+      hint="记录管理后台写操作的操作人、目标与结果，用于交叉审计；详情已脱敏，不含密码。"
+    />
 
-    <!-- 筛选卡：日期区间 + 资源类型 + 刷新 + 导出 CSV -->
-    <div class="surface-card audit__filters">
-      <!-- 开始日期筛选项：label 包裹让点击文字也能聚焦到控件 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">开始日期</span>
-        <!-- 日期选择器：value-format 直接输出 YYYY-MM-DD 字符串，便于拼进查询参数 -->
+    <FilterBar label="审计日志筛选">
+      <FilterField label="开始日期">
         <ElDatePicker
           v-model="dateFrom"
           type="date"
@@ -222,13 +214,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           placeholder="起始日"
           @change="applyFilters"
         />
-      </label>
+      </FilterField>
 
-      <!-- 结束日期筛选项：与开始日期成对使用，构成闭区间 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">结束日期</span>
-        <!-- 日期选择器：选择后立即回到第 1 页并重新查询 -->
+      <FilterField label="结束日期">
         <ElDatePicker
           v-model="dateTo"
           type="date"
@@ -237,13 +225,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           placeholder="截止日"
           @change="applyFilters"
         />
-      </label>
+      </FilterField>
 
-      <!-- 资源类型筛选项：按被操作对象（如 hotel、booking）过滤 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">资源类型</span>
-        <!-- 下拉框：可清空、可搜索，选项来自当前结果集去重后的类型 -->
+      <FilterField label="资源类型">
         <ElSelect
           v-model="resourceType"
           placeholder="全部资源"
@@ -251,118 +235,101 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           filterable
           @change="applyFilters"
         >
-          <!-- 逐个渲染资源类型选项，label 与 value 同为类型标识 -->
           <ElOption v-for="item in resourceTypes" :key="item" :label="item" :value="item" />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 刷新按钮：保留当前筛选，仅重新请求当前页；加载中显示转圈并禁用重复点击 -->
-      <ElButton type="primary" :loading="loading" @click="load">刷新</ElButton>
-      <!-- 导出按钮：导出当前筛选条件下的全量记录，导出中禁用避免重复下载 -->
-      <ElButton
-        :loading="exporting"
-        :disabled="exporting"
-        aria-label="导出当前筛选条件的审计日志 CSV"
-        @click="handleExport"
-      >
-        导出 CSV
-      </ElButton>
-    </div>
+      <template #actions>
+        <ElButton :loading="loading" @click="load">刷新</ElButton>
+        <ElButton
+          :loading="exporting"
+          :disabled="exporting"
+          aria-label="导出当前筛选条件的审计日志 CSV"
+          @click="handleExport"
+        >
+          导出 CSV
+        </ElButton>
+      </template>
+    </FilterBar>
 
-    <!-- 表格卡：用 AsyncSection 统一包裹加载/错误/空态，只关注有数据时的渲染 -->
-    <div class="surface-card audit__body">
-      <!-- 异步容器：loading/error/empty 三态由外部传入，重试直接复用 load -->
-      <AsyncSection
-        :loading="loading"
-        :error="loadError"
-        :empty="isEmpty"
-        empty-text="该筛选条件下没有审计记录"
-        :on-retry="load"
-      >
-        <!-- 表格横向滚动容器：列较多时避免撑破卡片宽度 -->
-        <div class="audit__table-wrap">
-          <!-- 审计记录表：row-key 用 id 保证勾选/展开状态稳定，stripe 斑马纹便于横向读数 -->
-          <ElTable :data="items" row-key="id" stripe table-layout="auto">
-            <!-- 时间列：按门店时区格式化，便于与门店本地操作对照 -->
-            <ElTableColumn label="时间" min-width="150">
-              <!-- 时间单元格内容：按门店时区格式化后的操作时间 -->
-              <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-            </ElTableColumn>
-            <!-- 操作人列：账号 + 角色中文名，便于快速判断是否越权操作 -->
-            <ElTableColumn label="操作人" min-width="160">
-              <!-- 操作人单元格：账号 + 角色中文名，便于判断是否越权 -->
-              <template #default="{ row }">
-                {{ row.actorUsername }}（{{ ROLE_LABELS[row.actorRole as StaffRole] }}）
-              </template>
-            </ElTableColumn>
-            <!-- 动作列：后端定义的业务动作标识（如 hotel.update），直接展示原值 -->
-            <ElTableColumn prop="action" label="动作" min-width="120" />
-            <!-- 路径列：请求 URL，长路径允许断词换行，避免撑宽表格 -->
-            <ElTableColumn label="路径" min-width="200">
-              <!-- 路径单元格：原样展示请求 URL -->
-              <template #default="{ row }">
-                <!-- 路径文本：允许任意断行，避免超长 URL 撑破列宽 -->
-                <span class="audit__path">{{ row.path }}</span>
-              </template>
-            </ElTableColumn>
-            <!-- 方法列：HTTP 方法用颜色标签区分读写语义（绿=新增、黄=修改、红=删除） -->
-            <ElTableColumn label="方法" min-width="90">
-              <!-- 方法单元格：把 HTTP 方法渲染成颜色标签 -->
-              <template #default="{ row }">
-                <!-- 方法标签：绿色=新增、黄色=修改、红色=删除，其余方法落在中性色 -->
-                <ElTag :type="methodColor(row.method as string)" disable-transitions>
-                  {{ row.method }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 状态码列：<400 视为成功（绿），其余按失败（红）标出，便于快速定位异常操作 -->
-            <ElTableColumn label="状态码" min-width="90">
-              <!-- 状态码单元格：按 400 分界区分成功与失败 -->
-              <template #default="{ row }">
-                <!-- 状态码标签：2xx/3xx 绿色表示成功，4xx/5xx 红色提示失败 -->
-                <ElTag :type="row.statusCode < 400 ? 'success' : 'danger'" disable-transitions>
-                  {{ row.statusCode }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 详情列：点击查看脱敏后的 detail JSON，用于核对变更内容 -->
-            <ElTableColumn label="详情" min-width="90">
-              <!-- 详情单元格：提供查看脱敏 detail 的入口 -->
-              <template #default="{ row }">
-                <!-- 查看按钮：打开弹窗展示该条记录的脱敏详情 -->
-                <ElButton
-                  size="small"
-                  text
-                  type="primary"
-                  :aria-label="`查看审计详情 ${row.action}`"
-                  @click="openDetail(row as AuditLog)"
-                >
-                  查看
-                </ElButton>
-              </template>
-            </ElTableColumn>
-            <!-- 表格内置空态：数据为空且未被 AsyncSection 接管时的兜底展示 -->
-            <template #empty>
-              <!-- 空态占位：列表为空且未被异步容器接管时的兜底提示 -->
-              <ElEmpty description="没有审计记录" />
-            </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页器容器：靠右对齐，与表格右边缘对齐 -->
-        <div class="audit__pagination">
-          <!-- 分页器：当前页与每页条数双向绑定到 ref，watch 会自动触发重新请求 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
-    </div>
+    <!-- 数据表格卡片：统一异步状态、滚动容器与分页 -->
+    <DataTableCard
+      v-model:page="page"
+      v-model:page-size="pageSize"
+      :loading="loading"
+      :error="loadError"
+      :empty="isEmpty"
+      empty-text="该筛选条件下没有审计记录"
+      :total="total"
+      :on-retry="load"
+    >
+      <!-- 审计记录表：row-key 用 id 保证状态稳定，stripe 斑马纹便于横向读数 -->
+      <ElTable :data="items" row-key="id" stripe table-layout="auto">
+        <!-- 时间列：按门店时区格式化，便于与门店本地操作对照 -->
+        <ElTableColumn label="时间" min-width="150">
+          <!-- 时间单元格内容：按门店时区格式化后的操作时间 -->
+          <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+        </ElTableColumn>
+        <!-- 操作人列：账号 + 角色中文名，便于快速判断是否越权操作 -->
+        <ElTableColumn label="操作人" min-width="160">
+          <!-- 操作人单元格：账号 + 角色中文名，便于判断是否越权 -->
+          <template #default="{ row }">
+            {{ row.actorUsername }}（{{ ROLE_LABELS[row.actorRole as StaffRole] }}）
+          </template>
+        </ElTableColumn>
+        <!-- 动作列：后端定义的业务动作标识（如 hotel.update），直接展示原值 -->
+        <ElTableColumn prop="action" label="动作" min-width="120" />
+        <!-- 路径列：请求 URL，长路径允许断词换行，避免撑宽表格 -->
+        <ElTableColumn label="路径" min-width="200">
+          <!-- 路径单元格：原样展示请求 URL -->
+          <template #default="{ row }">
+            <!-- 路径文本：允许任意断行，避免超长 URL 撑破列宽 -->
+            <span class="audit__path">{{ row.path }}</span>
+          </template>
+        </ElTableColumn>
+        <!-- 方法列：HTTP 方法用颜色标签区分读写语义（绿=新增、黄=修改、红=删除） -->
+        <ElTableColumn label="方法" min-width="90">
+          <!-- 方法单元格：把 HTTP 方法渲染成颜色标签 -->
+          <template #default="{ row }">
+            <!-- 方法标签：绿色=新增、黄色=修改、红色=删除，其余方法落在中性色 -->
+            <ElTag :type="methodColor(row.method as string)" disable-transitions>
+              {{ row.method }}
+            </ElTag>
+          </template>
+        </ElTableColumn>
+        <!-- 状态码列：<400 视为成功（绿），其余按失败（红）标出，便于快速定位异常操作 -->
+        <ElTableColumn label="状态码" min-width="90">
+          <!-- 状态码单元格：按 400 分界区分成功与失败 -->
+          <template #default="{ row }">
+            <!-- 状态码标签：2xx/3xx 绿色表示成功，4xx/5xx 红色提示失败 -->
+            <ElTag :type="row.statusCode < 400 ? 'success' : 'danger'" disable-transitions>
+              {{ row.statusCode }}
+            </ElTag>
+          </template>
+        </ElTableColumn>
+        <!-- 详情列：点击查看脱敏后的 detail JSON，用于核对变更内容 -->
+        <ElTableColumn label="详情" min-width="90">
+          <!-- 详情单元格：提供查看脱敏 detail 的入口 -->
+          <template #default="{ row }">
+            <!-- 查看按钮：打开弹窗展示该条记录的脱敏详情 -->
+            <ElButton
+              size="small"
+              text
+              type="primary"
+              :aria-label="`查看审计详情 ${row.action}`"
+              @click="openDetail(row as AuditLog)"
+            >
+              查看
+            </ElButton>
+          </template>
+        </ElTableColumn>
+        <!-- 表格内置空态：数据为空且未被 AsyncSection 接管时的兜底展示 -->
+        <template #empty>
+          <!-- 空态占位：列表为空且未被异步容器接管时的兜底提示 -->
+          <ElEmpty description="没有审计记录" />
+        </template>
+      </ElTable>
+    </DataTableCard>
 
     <!-- 详情弹窗：展示单条记录的元信息 + 脱敏后的 detail JSON -->
     <ElDialog v-model="detailVisible" title="审计详情" width="560px">
@@ -425,71 +392,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
   gap: var(--space-4);
 }
 
-/* 页头：标题与说明上下排列，间距收紧成一个间距单位 */
-.audit__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 页面标题：使用全局标题字号，与其他管理页保持一致 */
-.audit__title {
-  font-size: var(--font-size-title);
-}
-
-/* 页头说明：弱化色 + 小字号，避免与标题抢视觉层级 */
-.audit__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 筛选卡：换行排列，底部对齐以保证 label 与按钮基线一致 */
-.audit__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-/* 单个筛选项：纵向排布「字段名 + 控件」，最小 150px 且可弹性拉伸填满一行 */
-.filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 150px;
-  flex: 1 1 150px;
-}
-
-/* 字段名：弱化色小字，只作标注不参与交互 */
-.filter__label {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 表格卡：内边距 + 纵向间距，表格与分页之间留出呼吸空间 */
-.audit__body {
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* 表格外层：宽度铺满并允许横向滚动，窄屏下列不会被压扁 */
-.audit__table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
 /* 请求路径：任意位置可断行，超长 URL 不会撑破列宽 */
 .audit__path {
   word-break: break-all;
-}
-
-/* 分页容器：靠右对齐，符合管理后台的阅读习惯 */
-.audit__pagination {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* 详情元信息列表：纵向排列，去掉默认外边距，底部与 JSON 留出间距 */

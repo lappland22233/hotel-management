@@ -457,6 +457,6 @@ function close(): void {
 /* 全部通过提示：使用可用态绿色，表达正向结果 */
 .room-type-import__ok {
   font-size: var(--font-size-body-sm);
-  color: var(--color-status-available);
+  color: var(--tone-positive-fg);
 }
 </style>
