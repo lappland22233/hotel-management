@@ -17,6 +17,7 @@ import {
   csvCell,
   csvLine,
   parseCsv,
+  restoreCsvFormulaPrefix,
   toCsvText,
 } from '../src/lib/csv.ts'
 
@@ -78,5 +79,14 @@ describe('CSV 导出转义与公式注入防护', () => {
       ['名称', '备注'],
       ["'=1+1", '正常'],
     ])
+  })
+
+  test('导入还原公式前缀，后面不是触发字符的单引号保持不动', () => {
+    assert.equal(restoreCsvFormulaPrefix("'- 含早餐"), '- 含早餐')
+    assert.equal(restoreCsvFormulaPrefix("'=1+1"), '=1+1')
+    assert.equal(restoreCsvFormulaPrefix("'+SUM(A1)"), '+SUM(A1)')
+    assert.equal(restoreCsvFormulaPrefix("'@cmd"), '@cmd')
+    assert.equal(restoreCsvFormulaPrefix("'普通描述"), "'普通描述")
+    assert.equal(restoreCsvFormulaPrefix('- 含早餐'), '- 含早餐')
   })
 })

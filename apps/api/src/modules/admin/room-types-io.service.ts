@@ -21,7 +21,7 @@ import { getDb, withTransaction } from '../../db/index.ts'
 // errors：构造 400 校验错误。
 import { errors } from '../../http/errors.ts'
 // CSV 工具：joinListCell 把列表拼成一格、parseCsv 解析文本、splitListCell 拆分列表格、toCsvText 序列化。
-import { joinListCell, parseCsv, splitListCell, toCsvText } from '../../lib/csv.ts'
+import { joinListCell, parseCsv, restoreCsvFormulaPrefix, splitListCell, toCsvText } from '../../lib/csv.ts'
 // nowIso：创建 / 更新时间戳。
 import { nowIso } from '../../lib/date.ts'
 // toStringArray：把数据库里存成 JSON 文本的列表字段还原成字符串数组。
@@ -298,7 +298,9 @@ function parseRow(row: ImportRow, columns: Map<RoomTypeCsvColumn, number>): RowP
     // 取列下标；未登记（理论上不会发生，因为表头已校验）时按空串处理。
     const index = columns.get(column)
     // 下标存在则取值，否则空串；?? '' 兜住「行比表头短」的情况。
-    return index === undefined ? '' : (row.cells[index] ?? '')
+    const raw = index === undefined ? '' : (row.cells[index] ?? '')
+    // 导出为防公式注入加过前导单引号；导入时还原，保证「导出再导入」不改写原文。
+    return restoreCsvFormulaPrefix(raw)
   }
 
   // 名称：必填，且作为门店内唯一键，长度限制与接口层一致（200）。

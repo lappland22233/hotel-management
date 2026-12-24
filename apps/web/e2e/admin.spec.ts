@@ -75,6 +75,11 @@ test('弹窗在 360px 视口内不越界', async ({ page }) => {
   expect(box).not.toBeNull()
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(361)
+  // 组件样式缺失时弹窗背景透明并贴在视口顶部，这两项用来锁住样式已加载。
+  const background = await dialog.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(background).not.toBe('rgba(0, 0, 0, 0)')
+  expect(background).not.toBe('transparent')
+  expect(box!.y).toBeGreaterThan(0)
   await expectNoPageOverflow(page, '新建房间弹窗 @360')
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toBeHidden()

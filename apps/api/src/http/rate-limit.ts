@@ -130,7 +130,10 @@ export class SqliteRateLimitStore implements RateLimitStore {
     const resetAt = Number(row.reset_at)
     if (resetAt <= now) {
       // 惰性删除过期记录。
-      db.prepare('DELETE FROM rate_limits WHERE scope = ? AND key_hash = ?').run(this.scope, keyHash)
+      // 只删仍然过期的行：另一连接若已重开窗口，不能把新计数一起删掉。
+      db.prepare(
+        'DELETE FROM rate_limits WHERE scope = ? AND key_hash = ? AND reset_at <= ?',
+      ).run(this.scope, keyHash, now)
       return undefined
     }
     return { failures: Number(row.failures), resetAt }

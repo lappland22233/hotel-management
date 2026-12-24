@@ -206,6 +206,47 @@ describe('限流持久化与状态管理', () => {
     }
   })
 
+  test('SQLite 实现：过期清理不会删掉读后刚刷新的窗口', () => {
+    const db = openSqliteDb()
+    try {
+      const keyHash = rateLimit.hashRateLimitKey('203.0.113.11|race')
+      const t0 = 4_000_000
+      db.prepare(
+        'INSERT INTO rate_limits (scope, key_hash, failures, reset_at) VALUES (?, ?, ?, ?)',
+      ).run('login', keyHash, 5, t0)
+
+      // 模拟另一连接在 SELECT 与 DELETE 之间重开窗口。
+      const racingDb = {
+        prepare(sql: string) {
+          const statement = db.prepare(sql)
+          if (!sql.includes('SELECT failures, reset_at')) {
+            return statement
+          }
+          return {
+            get(...args: string[]) {
+              const row = statement.get(...args)
+              db.prepare(
+                'UPDATE rate_limits SET failures = 4, reset_at = ? WHERE scope = ? AND key_hash = ?',
+              ).run(t0 + 5000, 'login', keyHash)
+              return row
+            },
+          }
+        },
+      } as unknown as DatabaseSync
+
+      const store = new rateLimit.SqliteRateLimitStore('login', () => racingDb)
+      assert.equal(store.read(keyHash, t0), undefined)
+
+      const remaining = db
+        .prepare('SELECT failures, reset_at FROM rate_limits WHERE scope = ? AND key_hash = ?')
+        .get('login', keyHash) as { failures: number; reset_at: number } | undefined
+      assert.equal(Number(remaining?.failures), 4)
+      assert.equal(Number(remaining?.reset_at), t0 + 5000)
+    } finally {
+      db.close()
+    }
+  })
+
   test('SQLite 实现：scope 隔离，clear/reset 只影响当前链路', () => {
     const db = openSqliteDb()
     try {

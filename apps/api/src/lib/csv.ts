@@ -28,6 +28,17 @@ const NEEDS_QUOTE = /[",\r\n]/
 // Excel 等表格工具会把以这些字符开头的单元格当作公式解析，可能执行恶意表达式（CSV Injection）。
 const FORMULA_TRIGGER = /^[=+\-@\t\r]/
 
+/**
+ * 还原导出时为公式注入防护加上的前导单引号。
+ * 只在「单引号后面紧跟公式触发字符」时去掉这一位，用户原文里后面不是触发字符的单引号保持不动。
+ */
+export function restoreCsvFormulaPrefix(value: string): string {
+  if (value.startsWith("'") && FORMULA_TRIGGER.test(value.slice(1))) {
+    return value.slice(1)
+  }
+  return value
+}
+
 /** 转义单个字段。 */
 // 参数 value：单元格原始值（数字按字符串处理）。返回：可安全放进 CSV 行的文本。
 // 规则：含逗号 / 引号 / 换行，或首尾带空白时，用双引号包裹并把内部引号翻倍（RFC 4180）；
