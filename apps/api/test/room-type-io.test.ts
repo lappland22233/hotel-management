@@ -344,6 +344,26 @@ describe('房型导入导出', () => {
     assert.deepEqual(separator?.imageUrls, ['/images/a.jpg', '/images/b.jpg'])
   })
 
+  test('描述以减号开头时，导出加公式前缀，原样导入后数据库仍是原文', async () => {
+    const name = '公式前缀往返房型'
+    const created = await importCsv(
+      manager,
+      csv(row({ name, description: '- 含早餐' })),
+    )
+    assert.equal(created.created, 1)
+    assert.deepEqual(created.errors, [])
+
+    const exported = await exportText()
+    const line = dataLines(exported).find((item) => item.includes(`,${name},`))
+    assert.ok(line, '导出应包含刚写入的房型')
+    assert.ok(line.includes("'- 含早餐"), '导出仍给公式触发字符加前导单引号')
+
+    const roundTrip = await importCsv(manager, exported)
+    assert.deepEqual(roundTrip.errors, [])
+    const stored = (await roomTypes()).items.find((item) => item.name === name)
+    assert.equal(stored?.description, '- 含早餐', '原样导入后描述不得多出单引号')
+  })
+
   // 用例 3：id 为空 → 新建
   test('新增一行（id 为空）按 name 新建：created=1', async () => {
     const before = (await roomTypes()).total

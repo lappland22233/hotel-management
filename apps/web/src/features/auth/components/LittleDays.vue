@@ -68,7 +68,7 @@ onMounted(() => {
   grid-template-rows: auto 1fr;
   height: 100vh;
   height: 100dvh;
-  background: #f7f7fa;
+  background: var(--color-page-bg);
 }
 /* 顶部工具条：白底 + 下边框，与下方游戏区形成清晰分界 */
 header {

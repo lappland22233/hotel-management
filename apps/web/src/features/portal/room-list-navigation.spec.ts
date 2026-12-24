@@ -34,11 +34,11 @@ vi.mock('./views/HomeView.vue', async () => {
       name: 'SlowHomeView',
       // 渲染固定文案，用于断言首页确实加载完成
       template: '<div>首页加载完成</div>',
-    // 结束组件定义
+      // 结束组件定义
     },
-  // 结束 mock 工厂
+    // 结束 mock 工厂
   }
-// 结束 mock 调用
+  // 结束 mock 调用
 })
 
 // 每个用例后还原环境变量与全局打桩
@@ -71,7 +71,7 @@ const room = {
   currency: 'CNY',
   // 可售
   available: true,
-// 结束夹具
+  // 结束夹具
 }
 
 // 把门户切到 api 模式并给出完整配置，使 list 页真正发请求
@@ -84,7 +84,7 @@ function stubPortalEnv(): void {
   vi.stubEnv('VITE_HOTEL_ID', 'hotel-test')
   // 酒店时区
   vi.stubEnv('VITE_HOTEL_TIME_ZONE', 'Asia/Shanghai')
-// 结束 stubPortalEnv
+  // 结束 stubPortalEnv
 }
 
 // 构造一个可由用例决定何时返回的响应（模拟慢请求）
@@ -93,7 +93,7 @@ function deferredResponse(): {
   promise: Promise<Response>
   // 响应 promise
   resolve: (response: Response) => void
-// 完成句柄
+  // 完成句柄
 } {
   // 默认空实现，稍后赋值
   let resolve: (response: Response) => void = () => {}
@@ -101,11 +101,11 @@ function deferredResponse(): {
   const promise = new Promise<Response>((resolvePromise) => {
     // 保存 resolve
     resolve = resolvePromise
-  // 结束 Promise 构造
+    // 结束 Promise 构造
   })
   // 返回两个句柄
   return { promise, resolve }
-// 结束 deferredResponse
+  // 结束 deferredResponse
 }
 
 // 安装 fetch 桩：page=3 的请求走可控 promise，其余请求立即返回第 1 页数据
@@ -118,17 +118,17 @@ function stubFetch(stalePage: Promise<Response>): ReturnType<typeof vi.fn> {
     if (url.searchParams.get('page') === '3') {
       // 返回慢响应 promise
       return stalePage
-    // 结束 if
+      // 结束 if
     }
     // 其他请求立即返回一页数据（total=45，说明第 3 页存在但可能为空）
     return Promise.resolve(Response.json({ items: [room], total: 45, page: 1, pageSize: 20 }))
-  // 结束桩函数
+    // 结束桩函数
   })
   // 替换全局 fetch
   vi.stubGlobal('fetch', fetchStub)
   // 返回桩函数供断言
   return fetchStub
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 // 用例：越界页回退不会取消用户正在进行的导航
@@ -171,11 +171,11 @@ it('越界页回退不会取消用户正在进行的导航', async () => {
     expect(router.currentRoute.value.fullPath).toBe('/')
     // 断言：首页内容已渲染
     expect(wrapper.text()).toContain('首页加载完成')
-  // 断言结束
+    // 断言结束
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -199,11 +199,11 @@ it('首页加载失败后，越界列表页继续回退到第 1 页', async () =
       await new Promise((resolve) => setTimeout(resolve, 100))
       // 抛出错误模拟资源加载失败
       throw new Error('模拟首页资源加载失败')
-    // 结束 if
+      // 结束 if
     }
     // 其他导航直接放行
     return true
-  // 结束守卫
+    // 结束守卫
   })
   // 进入越界页
   await router.push('/rooms?checkinDate=2027-01-09&checkoutDate=2027-01-10&guestCount=2&page=3')
@@ -234,7 +234,7 @@ it('首页加载失败后，越界列表页继续回退到第 1 页', async () =
       expect(router.currentRoute.value.query.page).toBeUndefined()
       // 断言：列表数据重新渲染出房型
       expect(wrapper.text()).toContain('联调大床房')
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 检查是否有对 page=1 的请求
@@ -243,17 +243,17 @@ it('首页加载失败后，越界列表页继续回退到第 1 页', async () =
       const url = new URL(String(input), 'http://localhost')
       // 判断是否请求了第 1 页
       return url.searchParams.get('page') === '1'
-    // 结束判断
+      // 结束判断
     })
     // 断言：确实重新请求了第 1 页，说明回退不只是改 URL
     expect(requestedFirstPage).toBe(true)
-  // 断言结束
+    // 断言结束
   } finally {
     // 移除失败守卫
     removeFailingGuard()
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })
 
@@ -275,11 +275,11 @@ it('用户清空筛选后不再执行旧页码回退', async () => {
     if (url.searchParams.get('page') === '3') {
       // 返回慢响应 promise
       return stalePage.promise
-    // 结束 if
+      // 结束 if
     }
     // 其他请求立即返回第 1 页数据
     return Promise.resolve(Response.json({ items: [room], total: 45, page: 1, pageSize: 20 }))
-  // 结束桩函数
+    // 结束桩函数
   })
   // 安装桩函数
   vi.stubGlobal('fetch', fetchStub)
@@ -316,7 +316,7 @@ it('用户清空筛选后不再执行旧页码回退', async () => {
       expect(router.currentRoute.value.fullPath).toBe('/rooms')
       // 断言：列表仍正常渲染
       expect(wrapper.text()).toContain('联调大床房')
-    // 结束 waitFor
+      // 结束 waitFor
     })
 
     // 取最后一次列表请求
@@ -329,10 +329,10 @@ it('用户清空筛选后不再执行旧页码回退', async () => {
     expect(lastListRequest?.searchParams.get('checkinDate')).toBe(hotelToday())
     // 断言：人数用的是默认值 2，说明没有把旧人数写回
     expect(lastListRequest?.searchParams.get('guestCount')).toBe('2')
-  // 断言结束
+    // 断言结束
   } finally {
     // 卸载应用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })

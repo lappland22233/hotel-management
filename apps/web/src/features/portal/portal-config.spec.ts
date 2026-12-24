@@ -53,10 +53,10 @@ it('api 模式缺少门店 ID 时显示配置错误且不发起查询', async ()
     expect(wrapper.text()).toContain('VITE_HOTEL_ID')
     // 断言：没有任何网络请求，配置缺失时不应发无意义查询
     expect(fetchStub).not.toHaveBeenCalled()
-  // 断言结束
+    // 断言结束
   } finally {
     // 卸载应用，清理副作用
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   }
 })

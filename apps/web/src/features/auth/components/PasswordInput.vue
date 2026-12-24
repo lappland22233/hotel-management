@@ -10,12 +10,10 @@
  */
 // 引入 Vue 的 ref：保存密码当前是否明文显示
 import { ref } from 'vue'
-// 引入 Element Plus 输入框：复用其样式、校验态与插槽能力
-import { ElInput } from 'element-plus'
-// 引入「睁眼」图标：密码隐藏时展示，提示点击后可查看明文
-import eye from '../assets/eye.svg'
-// 引入「闭眼」图标：密码已明文展示时显示，提示点击后可重新遮蔽
-import eyeOff from '../assets/eye-off.svg'
+// 引入 Element Plus 输入框与图标容器：复用其样式、校验态与插槽能力
+import { ElIcon, ElInput } from 'element-plus'
+// 功能图标统一使用 Element Plus 图标集，不再为每个页面手绘独立 SVG
+import { Hide, View } from '@element-plus/icons-vue'
 
 // 双向绑定的密码值：required 表示父组件必须用 v-model 传入字符串
 const model = defineModel<string>({ required: true })
@@ -38,8 +36,11 @@ const props = defineProps<{ disabled: boolean; label?: string }>()
         @mousedown.prevent
         @click="visible = !visible"
       >
-        <!-- 图标随状态互换：遮蔽时显示「睁眼」（点击可看），明文时显示「闭眼」（点击可藏）；alt 置空避免重复播报 -->
-        <img :src="visible ? eyeOff : eye" alt="" />
+        <!-- 图标随状态互换：遮蔽时显示 View（点击可看），明文时显示 Hide；图标对读屏隐藏 -->
+        <ElIcon aria-hidden="true">
+          <Hide v-if="visible" />
+          <View v-else />
+        </ElIcon>
       </button>
     </template>
   </ElInput>

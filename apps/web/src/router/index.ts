@@ -44,8 +44,8 @@ const routes: RouteRecordRaw[] = [
     name: 'not-found',
     // 懒加载 404 视图：只在真正访问未匹配地址时才下载该 chunk
     component: () => import('./NotFoundView.vue'),
-    // 页面标题，守卫中用于设置 document.title
-    meta: { title: '页面不存在' },
+    // 404 面向所有访客，使用公共侧暖色主题
+    meta: { title: '页面不存在', surface: 'public' },
   },
 ]
 
@@ -74,6 +74,24 @@ const router = createRouter({
 
 // 注册全局前置守卫：登录态恢复、未登录跳登录页、权限不足跳 403
 setupGuards(router)
+
+// 懒加载 chunk 失败（发版后旧页面请求旧文件名）时自动重载一次目标路由；
+// 用 sessionStorage 标记防止 chunk 持续不可用时无限刷新。
+const CHUNK_RELOAD_KEY = 'hm-chunk-reload'
+router.onError((error, to) => {
+  const message = error instanceof Error ? error.message : String(error)
+  const chunkFailed =
+    /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+      message,
+    )
+  if (!chunkFailed) return
+  if (sessionStorage.getItem(CHUNK_RELOAD_KEY) === to.fullPath) return
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, to.fullPath)
+  window.location.assign(to.fullPath)
+})
+router.afterEach(() => {
+  sessionStorage.removeItem(CHUNK_RELOAD_KEY)
+})
 
 // 默认导出路由实例，main.ts 中通过 app.use(router) 挂载
 export default router

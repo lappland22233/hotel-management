@@ -25,7 +25,7 @@ import type { Permission, StaffRole } from '@/features/auth/api/types'
 function navFor(role: StaffRole) {
   // 过滤函数以「权限判定器」为参数，便于测试注入不同角色
   return filterNavByPermissions((permission: Permission) => hasPermission(role, permission))
-// 结束 navFor
+  // 结束 navFor
 }
 
 // 取某角色可见菜单的标签列表，便于直接断言「能不能看到某菜单」
@@ -41,9 +41,9 @@ describe('平台权限码', () => {
     for (const role of ['housekeeping', 'room_attendant', 'front_desk', 'manager'] as StaffRole[]) {
       // 断言：都不具备 hotel:manage，避免门店级账号改动平台配置
       expect(hasPermission(role, 'hotel:manage')).toBe(false)
-    // 结束循环
+      // 结束循环
     }
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：hotel:view 全员具备，report:view 仅经理与运维
@@ -60,11 +60,11 @@ describe('平台权限码', () => {
       'manager',
       // 运维管理员
       'ops_admin',
-    // 断言循环的参数类型
+      // 断言循环的参数类型
     ] as StaffRole[]) {
       // 断言：每个角色都能读取门店信息（顶栏展示门店名需要）
       expect(hasPermission(role, 'hotel:view')).toBe(true)
-    // 结束循环
+      // 结束循环
     }
     // 断言：经理可看营收报表
     expect(hasPermission('manager', 'report:view')).toBe(true)

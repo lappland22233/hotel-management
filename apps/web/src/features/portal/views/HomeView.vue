@@ -222,13 +222,22 @@ const bookingSteps = [
   gap: var(--space-6);
   padding: var(--space-6) var(--space-4) var(--space-8);
   overflow: hidden;
-  color: #efe0cc;
+  color: var(--color-on-inverse);
   background:
-    radial-gradient(circle at 16% 14%, rgb(221 180 130 / 20%), transparent 46%),
-    linear-gradient(135deg, #2b1e22 0%, #24191e 52%, #1e3027 100%);
-  border: 1px solid #3d2d2c;
-  border-radius: var(--portal-radius);
-  box-shadow: var(--portal-shadow);
+    radial-gradient(
+      circle at 16% 14%,
+      color-mix(in srgb, var(--color-accent-highlight) 20%, transparent),
+      transparent 46%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--color-surface-inverse) 88%, var(--color-brand)) 0%,
+      var(--color-surface-inverse) 52%,
+      color-mix(in srgb, var(--color-surface-inverse) 80%, var(--color-brand)) 100%
+    );
+  border: 1px solid color-mix(in srgb, var(--color-on-inverse) 12%, transparent);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-md);
 }
 
 /* 主视觉内描边：距边缘 10px 的细金线，模拟复古海报的双层边框 */
@@ -236,8 +245,8 @@ const bookingSteps = [
   position: absolute;
   inset: 10px;
   pointer-events: none;
-  border: 1px solid rgb(221 180 130 / 22%);
-  border-radius: calc(var(--portal-radius) - 6px);
+  border: 1px solid color-mix(in srgb, var(--color-accent-highlight) 22%, transparent);
+  border-radius: calc(var(--radius-card-large) - 6px);
   content: '';
 }
 
@@ -255,9 +264,9 @@ const bookingSteps = [
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   letter-spacing: 0.18em;
-  color: var(--portal-gold-soft);
+  color: var(--color-accent-highlight);
 }
 
 /* 标语前的短金线：用伪元素画装饰引线，省去多余标签 */
@@ -265,26 +274,26 @@ const bookingSteps = [
   display: inline-block;
   width: 28px;
   height: 1px;
-  background-color: var(--portal-gold-soft);
+  background-color: var(--color-accent-highlight);
   content: '';
 }
 
 /* 主标题：衬线大字 + 随视口缩放的字号（clamp），小屏不溢出、大屏有气势 */
 .home-hero__title {
-  font-family: var(--portal-serif);
+  font-family: var(--font-family-display);
   font-size: clamp(30px, 8vw, 46px);
   font-weight: 700;
   line-height: 1.22;
-  color: #fffaf0;
+  color: var(--color-on-inverse);
   letter-spacing: 0.05em;
 }
 
 /* 酒店简介：限制约 34 字符宽的行长，提升长文本可读性 */
 .home-hero__intro {
   max-width: 34em;
-  font-size: 14px;
+  font-size: var(--font-size-body-sm);
   line-height: 1.85;
-  color: rgb(239 224 204 / 78%);
+  color: color-mix(in srgb, var(--color-on-inverse) 78%, transparent);
 }
 
 /* 行动按钮区：允许换行，窄屏时两个按钮不会互相挤压 */
@@ -303,13 +312,13 @@ const bookingSteps = [
   justify-content: center;
   min-height: 46px;
   padding: 0 28px;
-  font-size: 15px;
+  font-size: var(--font-size-body-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.06em;
-  background-color: var(--portal-gold-soft);
-  border: 1px solid var(--portal-gold-soft);
-  border-radius: 999px;
+  background-color: var(--color-accent-highlight);
+  border: 1px solid var(--color-accent-highlight);
+  border-radius: var(--radius-pill);
   text-decoration: none;
   transition:
     background-color 0.15s ease,
@@ -318,9 +327,9 @@ const bookingSteps = [
 
 /* 主按钮悬停：提亮金色，给出明确的悬停反馈 */
 .home-hero__cta:hover {
-  color: var(--portal-ink);
-  background-color: #eccb9c;
-  border-color: #eccb9c;
+  color: var(--color-text);
+  background-color: var(--color-accent-soft);
+  border-color: var(--color-accent-soft);
   text-decoration: none;
 }
 
@@ -331,10 +340,10 @@ const bookingSteps = [
   justify-content: center;
   min-height: 46px;
   padding: 0 20px;
-  font-size: 14px;
-  color: #f4e6cf;
-  border: 1px solid rgb(239 224 204 / 32%);
-  border-radius: 999px;
+  font-size: var(--font-size-body-sm);
+  color: var(--color-on-inverse);
+  border: 1px solid color-mix(in srgb, var(--color-on-inverse) 32%, transparent);
+  border-radius: var(--radius-pill);
   text-decoration: none;
   transition:
     border-color 0.15s ease,
@@ -343,9 +352,9 @@ const bookingSteps = [
 
 /* 电话按钮悬停：淡色底 + 金色描边，提示可点击拨号 */
 .home-hero__phone:hover {
-  color: #fffaf0;
-  background-color: rgb(239 224 204 / 8%);
-  border-color: rgb(221 180 130 / 70%);
+  color: var(--color-on-inverse);
+  background-color: color-mix(in srgb, var(--color-on-inverse) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-highlight) 70%, transparent);
   text-decoration: none;
 }
 
@@ -354,8 +363,8 @@ const bookingSteps = [
   position: relative;
   width: min(100%, 380px);
   margin: 0 auto;
-  border-radius: var(--portal-radius);
-  box-shadow: 0 18px 40px rgb(10 6 8 / 35%);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-lg);
 }
 
 /* 首页查询卡：压在主视觉下缘 */
@@ -370,10 +379,10 @@ const bookingSteps = [
   max-width: 960px;
   padding: var(--space-5) var(--space-4);
   margin: calc(var(--space-4) * -1 - 16px) auto 0;
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-  box-shadow: var(--portal-shadow);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-md);
 }
 
 /* 查询卡头部：移动端纵向堆叠标题与徽标 */
@@ -386,28 +395,28 @@ const bookingSteps = [
 
 /* 查询卡标题：衬线字体强调，比正文更有分量 */
 .home-search__title {
-  font-family: var(--portal-serif);
-  font-size: 20px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.02em;
 }
 
 /* 查询卡说明文字：小字弱化，只做补充 */
 .home-search__desc {
-  font-size: 13px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-muted);
 }
 
 /* 「按日期查询」徽标：浅绿底 + 墨绿字，作为正向能力标签 */
 .home-search__badge {
   padding: 2px 10px;
-  font-size: 12px;
-  color: var(--portal-green);
+  font-size: var(--font-size-caption);
+  color: var(--color-brand);
   letter-spacing: 0.08em;
-  background-color: #eaf0ec;
-  border: 1px solid #c7d6cc;
-  border-radius: 999px;
+  background-color: var(--color-brand-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
 }
 
 /* 内嵌查询表单：去掉它自身的卡片外观（内边距/描边/阴影），避免卡片套卡片 */
@@ -435,25 +444,25 @@ const bookingSteps = [
 
 /* 区块小标签：金色小字 + 大字距，作为区块的引题 */
 .home-section__eyebrow {
-  font-size: 12px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.16em;
 }
 
 /* 区块标题：衬线字体，比正文更强但弱于首屏主标题 */
 .home-section__title {
-  font-family: var(--portal-serif);
-  font-size: 22px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.02em;
 }
 
 /* 区块说明：限制约 42 字符宽的行长，避免长句横跨整屏 */
 .home-section__desc {
   max-width: 42em;
-  font-size: 14px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
 }
 
 /* 区块文字链接：墨绿字 + 金色下划线，形成弱化的行动入口 */
@@ -461,18 +470,18 @@ const bookingSteps = [
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  font-size: 14px;
+  font-size: var(--font-size-body-sm);
   font-weight: 600;
-  color: var(--portal-green);
+  color: var(--color-brand);
   text-decoration: none;
-  border-bottom: 1px solid var(--portal-gold-soft);
+  border-bottom: 1px solid var(--color-accent-highlight);
 }
 
 /* 文字链接悬停：加深文字并改为墨绿下划线，明确可点击 */
 .home-section__link:hover {
-  color: var(--portal-green-dark);
+  color: var(--color-brand-hover);
   text-decoration: none;
-  border-bottom-color: var(--portal-green);
+  border-bottom-color: var(--color-brand);
 }
 
 /* 房型入口 */
@@ -481,9 +490,9 @@ const bookingSteps = [
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
 }
 
 /* 房型入口文案容器：纵向排列且左对齐，让按钮与文字成一条竖线 */
@@ -497,8 +506,8 @@ const bookingSteps = [
 /* 房型入口插图：撑满容器宽度并加细描边，桌面端由媒体查询固定宽度 */
 .home-room-entry__art {
   width: 100%;
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
 }
 
 /* 预订流程 */
@@ -517,34 +526,34 @@ const bookingSteps = [
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-top: 3px solid var(--portal-gold-soft);
-  border-radius: var(--portal-radius-sm);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--color-accent-highlight);
+  border-radius: var(--radius-control);
 }
 
 /* 步骤序号：衬线大号金色数字，作为卡片里的视觉锚点 */
 .home-step__index {
-  font-family: var(--portal-serif);
-  font-size: 24px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title);
   font-weight: 700;
   line-height: 1;
-  color: var(--portal-gold);
+  color: var(--color-accent);
 }
 
 /* 步骤标题：衬线字体，明确每一步做什么 */
 .home-step__title {
-  font-family: var(--portal-serif);
-  font-size: 17px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
 }
 
 /* 步骤说明：小字 + 宽松行高，保证长句可读 */
 .home-step__desc {
-  font-size: 13px;
+  font-size: var(--font-size-meta);
   line-height: 1.75;
-  color: var(--portal-muted);
+  color: var(--color-text-muted);
 }
 
 /* 联系方式 */
@@ -562,37 +571,37 @@ const bookingSteps = [
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius-sm);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
 }
 
 /* 联系类型标签：金色小字 + 字间距，与内容区分层级 */
 .home-contact__item dt {
-  font-size: 12px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.12em;
 }
 
 /* 联系内容：较大字号 + 允许断词，长邮箱地址不会撑破卡片 */
 .home-contact__item dd {
   margin: 0;
-  font-size: 15px;
-  color: var(--portal-ink);
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text);
   word-break: break-word;
 }
 
 /* 可点击的联系内容：保留金色下划线暗示这是链接 */
 .home-contact__item dd a {
-  color: var(--portal-ink);
+  color: var(--color-text);
   text-decoration: none;
-  border-bottom: 1px solid var(--portal-gold-soft);
+  border-bottom: 1px solid var(--color-accent-highlight);
 }
 
 /* 联系链接悬停：转为墨绿，与全站链接反馈一致 */
 .home-contact__item dd a:hover {
-  color: var(--portal-green);
-  border-bottom-color: var(--portal-green);
+  color: var(--color-brand);
+  border-bottom-color: var(--color-brand);
 }
 
 /* 桌面端（≥768px）：主视觉左右分栏，各区块加宽留白，步骤三列、联系方式两列 */
@@ -612,12 +621,12 @@ const bookingSteps = [
 
   /* 桌面端主标题固定 44px，避免 clamp 在小桌面过小 */
   .home-hero__title {
-    font-size: 44px;
+    font-size: var(--font-size-display);
   }
 
   /* 桌面端简介字号略放大，配合更大的版面 */
   .home-hero__intro {
-    font-size: 15px;
+    font-size: var(--font-size-body-sm);
   }
 
   /* 插画撑满右列，取消移动端的最大宽度限制 */
@@ -642,7 +651,7 @@ const bookingSteps = [
 
   /* 查询卡标题放大到 22px，桌面端更醒目 */
   .home-search__title {
-    font-size: 22px;
+    font-size: var(--font-size-title);
   }
 
   /* 房型入口改为左右两栏：文案在左、插画在右 */
@@ -652,6 +661,15 @@ const bookingSteps = [
     justify-content: space-between;
     gap: var(--space-6);
     padding: var(--space-6);
+  }
+
+  /* 平板宽度下插画可收缩，避免 width:100% 的图片把两栏布局撑出视口 */
+  .home-room-entry__art {
+    flex: 0 1 300px;
+    width: 300px;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
   }
 
   /* 预订流程改为三列并排，一眼看完全部步骤 */

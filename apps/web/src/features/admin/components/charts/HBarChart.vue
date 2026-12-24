@@ -215,13 +215,13 @@ const bars = computed(() =>
 /* 左侧房型名：主文字色 + 12px，保证长名称在 180px 区域内仍可读 */
 .hbar-chart__label {
   fill: var(--color-text);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 /* 右侧金额：主文字色 + 等宽数字，保证多行数字右对齐不抖动 */
 .hbar-chart__value {
   fill: var(--color-text);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
 }
 

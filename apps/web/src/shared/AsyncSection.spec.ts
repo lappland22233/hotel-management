@@ -82,7 +82,7 @@ describe('AsyncSection', () => {
       // 空态文案「还没有房型」对应房型列表的真实场景
       props: { empty: true, emptyText: '还没有房型' },
       global,
-    // 断言：空态文案渲染出来，指导用户下一步操作
+      // 断言：空态文案渲染出来，指导用户下一步操作
     })
     expect(wrapper.text()).toContain('还没有房型')
   })
@@ -101,38 +101,17 @@ describe('AsyncSection', () => {
     expect(wrapper.find('.slot-content').exists()).toBe(true)
   })
 
-  // 用例：空态插画默认不渲染，保证老页面升级后视觉不变（向后兼容）
-  it('空态默认不渲染插画，保持向后兼容', () => {
-    // 挂载组件，仅开启 empty，不传 emptyIllustration
+  // 用例：空态默认使用统一插画，且不引入额外标题层级
+  it('空态默认显示统一插画，不额外新增标题', () => {
     const wrapper = mount(AsyncSection, {
-      // 空态文案用默认风格「暂无数据」
-      props: { empty: true, emptyText: '暂无数据' },
-      global,
-    })
-    // 断言：没有任何 svg，说明插画需要显式开启才出现
-    expect(wrapper.find('svg').exists()).toBe(false)
-  })
-
-  // 用例：显式开启 emptyIllustration 后渲染装饰插画，且不破坏可访问性与标题层级
-  it('开启 emptyIllustration 后空态显示装饰插画，且不额外新增标题', () => {
-    // 挂载组件，empty + emptyIllustration: true 走插画分支
-    const wrapper = mount(AsyncSection, {
-      // 自定义空态文案，插画开关置为 true
-      props: { empty: true, emptyText: '还没有房型', emptyIllustration: true },
+      props: { empty: true, emptyText: '还没有房型' },
       global,
     })
 
-    // 取出插画节点 svg，后续三条断言都围绕它和标题层级展开
     const svg = wrapper.find('svg')
-    // 断言：插画确实渲染
     expect(svg.exists()).toBe(true)
-    // 插画只做装饰：对读屏隐藏，不参与标题层级
-    // 插画只做装饰：对读屏隐藏，不参与标题层级
-    // 断言：aria-hidden=true，读屏软件会跳过纯装饰图形
     expect(svg.attributes('aria-hidden')).toBe('true')
-    // 断言：没有 h1/h2/h3，插画不应引入额外的标题层级而打乱文档大纲
     expect(wrapper.findAll('h1, h2, h3')).toHaveLength(0)
-    // 断言：开启插画后原本的空态文案仍然存在，说明插画只是附加而非替代
     expect(wrapper.text()).toContain('还没有房型')
   })
 })

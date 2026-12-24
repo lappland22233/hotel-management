@@ -74,7 +74,7 @@ vi.mock('../api/admin-api', () => ({
   fetchRevenueReport: vi.fn(),
   // 导出营收
   exportRevenueCsv: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // mock 会话模块：页面需要当前用户与 CSRF 令牌
@@ -91,7 +91,7 @@ vi.mock('@/features/auth/session', () => ({
     role: 'front_desk',
     // 所属门店
     hotelId: 'h1',
-  // 结束用户对象
+    // 结束用户对象
   }),
   // CSRF 令牌
   currentCsrfToken: () => 'csrf',
@@ -105,7 +105,7 @@ vi.mock('@/features/auth/session', () => ({
   logout: vi.fn(),
   // 重置会话
   resetSession: vi.fn(),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -122,7 +122,7 @@ const page = {
     { roomId: 'r2', roomNumber: '102', roomTypeId: 'rt1', floor: '1', status: 'available' },
     // 待清洁
     { roomId: 'r3', roomNumber: '103', roomTypeId: 'rt1', floor: '1', status: 'needs_cleaning' },
-  // 结束 items
+    // 结束 items
   ],
   // 全店共 40 间，用于验证不误用 total
   total: 40,
@@ -130,7 +130,7 @@ const page = {
   page: 1,
   // 分页大小
   pageSize: 20,
-// 结束夹具
+  // 结束夹具
 }
 
 // 每个用例前重置三个接口 mock 并给出默认成功响应
@@ -153,7 +153,7 @@ beforeEach(() => {
     page: 1,
     // 分页大小
     pageSize: 20,
-  // 结束房型响应
+    // 结束房型响应
   })
   // 房间默认返回一间房
   fetchRooms.mockResolvedValue({
@@ -165,16 +165,16 @@ beforeEach(() => {
     page: 1,
     // 分页大小
     pageSize: 20,
-  // 结束房间响应
+    // 结束房间响应
   })
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清空 mock 调用记录，但保留实现
 afterEach(() => {
   // 清空调用记录（不重置实现，避免下一个用例拿到空实现）
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 挂载看板并等待初始化请求完成
@@ -185,7 +185,7 @@ async function mountView() {
   await flushPromises()
   // 返回 wrapper
   return wrapper
-// 结束 mountView
+  // 结束 mountView
 }
 
 // 分组：房态分布卡片
@@ -213,7 +213,7 @@ describe('RoomStatusView 房态分布', () => {
     expect(wrapper.text()).not.toContain('本页 40 间')
     // 断言：环形图分段数仍为 5，与图例一一对应
     expect(wrapper.findAll('.donut-chart__segment')).toHaveLength(5)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：点击图例把状态写入筛选并重新查询
@@ -222,7 +222,7 @@ describe('RoomStatusView 房态分布', () => {
     const wrapper = await mountView()
     // 记录点击前的请求次数，用于断言「确实触发了一次新查询」
     const before = fetchRoomStatus.mock.calls.length
-// 结束记录
+    // 结束记录
 
     // 点击「待清洁」图例
     await wrapper.find('[data-status="needs_cleaning"]').trigger('click')
@@ -235,7 +235,7 @@ describe('RoomStatusView 房态分布', () => {
     const lastArgs = fetchRoomStatus.mock.calls[fetchRoomStatus.mock.calls.length - 1]?.[0]
     // 断言：带上了 status=needs_cleaning 且页码重置为 1（换筛选要回到第一页）
     expect(lastArgs).toMatchObject({ status: 'needs_cleaning', page: 1 })
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：再次点击同一状态取消筛选（切换语义）
@@ -260,7 +260,7 @@ describe('RoomStatusView 房态分布', () => {
     expect(fetchRoomStatus.mock.calls.at(-1)?.[0]).toMatchObject({ status: undefined })
     // 断言：aria-pressed=false，选中态同步撤销
     expect(wrapper.find('[data-status="available"]').attributes('aria-pressed')).toBe('false')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：图例按钮可键盘聚焦且带可读标签（可访问性）
@@ -276,7 +276,7 @@ describe('RoomStatusView 房态分布', () => {
     expect(button.attributes('type')).toBe('button')
     // 断言：aria-label 说明「按房态「已预订」筛选」，读屏用户能理解用途
     expect(button.attributes('aria-label')).toContain('按房态「已预订」筛选')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

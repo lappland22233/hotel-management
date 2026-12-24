@@ -44,7 +44,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回预设 body
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -56,11 +56,11 @@ function stubFetch(): void {
     calls.push({ url: String(input), init })
     // 统一返回空分页结构，本文件不关心响应内容
     return jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 })
-  // 结束桩函数
+    // 结束桩函数
   })
   // 替换全局 fetch
   vi.stubGlobal('fetch', fetchMock)
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 // 小工具：取出第 index 次请求并解析成 URL（base 仅用于解析相对路径）
@@ -71,7 +71,7 @@ function urlOf(index: number): URL {
   expect(call).toBeDefined()
   // 解析相对 URL 得到 pathname 与 searchParams
   return new URL(call!.url, 'http://localhost')
-// 结束 urlOf
+  // 结束 urlOf
 }
 
 // 建立已认证会话（含 CSRF 令牌与所属门店）
@@ -83,24 +83,25 @@ async function loginAs(hotelId: string): Promise<void> {
     // 指定替换的全局名
     'fetch',
     // 桩函数只处理这一次登录请求
-    vi.fn(async () =>
-      // 返回登录成功响应
-      jsonResponse({
-        // 用户信息带角色 ops_admin 与所属门店 hotelId
-        user: { id: 's1', username: 'ops', displayName: '运维', role: 'ops_admin', hotelId },
-        // CSRF 令牌用于后续写请求
-        csrfToken: 'csrf-token-1',
-      // 结束响应体
-      }),
-    // 结束桩函数
+    vi.fn(
+      async () =>
+        // 返回登录成功响应
+        jsonResponse({
+          // 用户信息带角色 ops_admin 与所属门店 hotelId
+          user: { id: 's1', username: 'ops', displayName: '运维', role: 'ops_admin', hotelId },
+          // CSRF 令牌用于后续写请求
+          csrfToken: 'csrf-token-1',
+          // 结束响应体
+        }),
+      // 结束桩函数
     ),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
   // 调用真实 login，使会话进入已认证状态
   await login('ops', 'secret')
   // 清空调用记录，登录请求不参与后续断言
   calls.length = 0
-// 结束 loginAs
+  // 结束 loginAs
 }
 
 // 每个用例前重置会话与门店状态、清空请求记录，保证用例独立
@@ -111,7 +112,7 @@ beforeEach(() => {
   resetHotelStore()
   // 清空请求记录
   calls.length = 0
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理打桩与状态，避免影响其他测试
@@ -122,7 +123,7 @@ afterEach(() => {
   resetSession()
   // 重置门店上下文
   resetHotelStore()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：hotelId 自动注入
@@ -172,7 +173,7 @@ describe('hotelId 自动注入', () => {
       currency: 'CNY',
       // 上架状态
       enabled: true,
-    // 结束入参
+      // 结束入参
     })
 
     // 解析第 0 次请求的 URL

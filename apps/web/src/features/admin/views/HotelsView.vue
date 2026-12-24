@@ -13,6 +13,11 @@ import { ElButton, ElEmpty, ElTable, ElTableColumn, ElTag } from 'element-plus'
 
 // 通用异步容器：统一渲染加载中/错误/空态并提供重试回调
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头：每页唯一 h1 + 说明 + 操作区
+import PageHeader from '@/shared/PageHeader.vue'
+// 启用状态统一徽标
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { enabledBadge } from '@/shared/status'
 // 时间格式化：汇率更新时间按门店时区展示
 import { formatDateTime } from '@/shared/hotel-date'
 // 汇率 store：全局共享汇率列表，顶栏币种切换与页面共用同一份数据
@@ -108,20 +113,15 @@ onMounted(async () => {
 
 <template>
   <section class="hotels">
-    <!-- 页头：标题 + 说明 + 右上角「新建门店」主操作 -->
-    <header class="hotels__header">
-      <!-- 标题与说明的文字分组：与右侧「新建门店」按钮分开布局 -->
-      <div>
-        <!-- 页面标题 -->
-        <h2 class="hotels__title">门店与汇率</h2>
-        <!-- 说明文案：点明「门店本币决定记账币种，汇率只影响展示折算」这一关键口径 -->
-        <p class="hotels__hint">
-          维护门店基础信息与展示用汇率。门店本币决定该店的记账币种，汇率只影响展示折算。
-        </p>
-      </div>
-      <!-- 新建门店入口：打开空表单弹窗 -->
-      <ElButton type="primary" @click="openCreateHotel">新建门店</ElButton>
-    </header>
+    <!-- 页面头：唯一 h1、说明与主操作 -->
+    <PageHeader
+      title="门店与汇率"
+      hint="维护门店基础信息与展示用汇率。门店本币决定该店的记账币种，汇率只影响展示折算。"
+    >
+      <template #actions>
+        <ElButton type="primary" @click="openCreateHotel">新建门店</ElButton>
+      </template>
+    </PageHeader>
 
     <!-- 门店卡片：列表 + 当前门店标记 + 编辑入口 -->
     <div class="surface-card hotels__section">
@@ -129,8 +129,8 @@ onMounted(async () => {
       <header class="hotels__section-header">
         <!-- 区块标题：门店管理 -->
         <h3 class="hotels__section-title">门店</h3>
-        <!-- 区块说明：提示停用最后一家门店会被服务端拒绝（409） -->
-        <p class="hotels__section-hint">停用最后一家门店会被服务端拒绝（409）。</p>
+        <!-- 区块说明：提示营业约束，不暴露 HTTP 状态码 -->
+        <p class="hotels__section-hint">至少保留一家启用的门店；停用最后一家时系统会拒绝。</p>
       </header>
 
       <!-- 异步容器：加载/错误/空态由门店 store 提供，重试走 reloadHotels -->
@@ -173,10 +173,7 @@ onMounted(async () => {
             <ElTableColumn label="状态" min-width="100">
               <!-- 状态单元格：启用 / 停用状态标签 -->
               <template #default="{ row }">
-                <!-- 状态标签：success=已启用、info=已停用，停用后不再参与日常操作 -->
-                <ElTag :type="row.enabled ? 'success' : 'info'" disable-transitions>
-                  {{ row.enabled ? '已启用' : '已停用' }}
-                </ElTag>
+                <StatusBadge v-bind="enabledBadge(row.enabled)" />
               </template>
             </ElTableColumn>
             <!-- 操作列：编辑门店信息（名称/地址/时区/本币/启停） -->
@@ -219,8 +216,8 @@ onMounted(async () => {
             位小数；未配置汇率的币种不会按 1:1 估算。
           </p>
         </div>
-        <!-- 新增汇率入口：打开空表单，用于补充新币种 -->
-        <ElButton type="primary" plain @click="openCreateRate">新增汇率</ElButton>
+        <!-- 新增汇率入口：次要操作，打开空表单补充新币种 -->
+        <ElButton @click="openCreateRate">新增汇率</ElButton>
       </header>
 
       <!-- 异步容器：加载/错误/空态由汇率 store 提供，重试走 reloadRates -->
@@ -238,7 +235,7 @@ onMounted(async () => {
             <!-- 币种列：目标币种代码（如 USD、JPY） -->
             <ElTableColumn prop="currency" label="币种" min-width="90" />
             <!-- 折算列：直接渲染「1 基准币 = N 目标币」，避免只显示数字造成语义歧义 -->
-            <ElTableColumn label="1 CNY 可兑换" min-width="180">
+            <ElTableColumn :label="`1 ${currencyStore.baseCurrency} 可兑换`" min-width="180">
               <!-- 折算单元格：拼接「1 基准币 = N 目标币」的可读算式 -->
               <template #default="{ row }">
                 1 {{ currencyStore.baseCurrency }} = {{ row.ratePerCny }} {{ row.currency }}
@@ -299,26 +296,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-/* 页头：标题块与操作按钮左右分布，窄屏自动换行回退为上下排列 */
-.hotels__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-/* 页面标题：使用全局标题字号，与其他管理页统一 */
-.hotels__title {
-  font-size: var(--font-size-title);
-}
-
-/* 页头说明：弱化色 + 小字号，补充口径但不抢标题层级 */
-.hotels__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
 }
 
 /* 区块卡片：内边距 + 纵向间距，标题、说明与表格之间留出层次 */

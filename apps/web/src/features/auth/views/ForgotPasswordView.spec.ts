@@ -14,7 +14,7 @@
 // 引入 vitest 原语与 vi（打桩 fetch）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // 引入 flushPromises 与 mount
-import { flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
 // 引入 Element Plus 插件
 import ElementPlus from 'element-plus'
 
@@ -22,7 +22,7 @@ import ElementPlus from 'element-plus'
 import ForgotPasswordView from './ForgotPasswordView.vue'
 
 // 挂载共享配置：注册 Element Plus
-const global = { plugins: [ElementPlus] }
+const global = { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
 
 /** 两个中文文案必须成对出现/不出现，避免又回到「已发送」的说法 */
 // 无自动渠道时唯一允许的引导文案
@@ -47,9 +47,9 @@ function emptyResponse(status = 202): Response {
     json: async () => {
       // 模拟 JSON.parse('') 报错
       throw new SyntaxError('Unexpected end of JSON input')
-    // 结束 json 方法
+      // 结束 json 方法
     },
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -67,7 +67,7 @@ function jsonResponse(body: unknown, status = 202): Response {
     json: async () => body,
     // text 返回序列化后的 body，兼容组件的两种解析路径
     text: async () => JSON.stringify(body),
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -80,7 +80,7 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150))
   // 最后再冲洗一次，确保提示已上屏
   await flushPromises()
-// 结束 settle
+  // 结束 settle
 }
 
 // 填账号并提交：多个用例复用的操作序列
@@ -91,21 +91,21 @@ async function submitUsername(wrapper: ReturnType<typeof mount>, username: strin
   await wrapper.find('form').trigger('submit')
   // 等待校验与请求落地
   await settle()
-// 结束 submitUsername
+  // 结束 submitUsername
 }
 
 // 每个用例前清理全局打桩，保证用例间不串
 beforeEach(() => {
   // 还原 fetch
   vi.unstubAllGlobals()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后同样清理
 afterEach(() => {
   // 还原 fetch
   vi.unstubAllGlobals()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：找回密码页的校验与交付方式文案
@@ -169,7 +169,7 @@ describe('ForgotPasswordView', () => {
       'fetch',
       // 服务端明确返回 unavailable
       vi.fn(async () => jsonResponse({ delivery: 'unavailable' })),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 挂载页面
@@ -196,7 +196,7 @@ describe('ForgotPasswordView', () => {
       'fetch',
       // 服务端返回开发环境令牌（仅开发/演示环境）
       vi.fn(async () => jsonResponse({ delivery: 'dev-token', devToken: 'dev-token-1' })),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 挂载页面
@@ -211,10 +211,12 @@ describe('ForgotPasswordView', () => {
     // 断言：令牌原文展示，开发者可直接复制
     expect(wrapper.text()).toContain('dev-token-1')
 
-    // 定位「前往重置密码」链接
-    const link = wrapper.findAll('a').find((item) => item.text().includes('前往重置密码'))
+    // 定位「前往重置密码」路由链接
+    const link = wrapper
+      .findAllComponents(RouterLinkStub)
+      .find((item) => item.text().includes('前往重置密码'))
     // 断言：链接已预填 username 与 token，用户点击即可重置
-    expect(link?.attributes('href')).toBe('/reset-password?username=front&token=dev-token-1')
+    expect(link?.props('to')).toBe('/reset-password?username=front&token=dev-token-1')
   })
 
   // 用例：请求失败时只展示错误，不出现任何成功文案
@@ -225,7 +227,7 @@ describe('ForgotPasswordView', () => {
       'fetch',
       // 服务端 500 内部错误
       vi.fn(async () => jsonResponse({ code: 'INTERNAL_ERROR', message: '服务暂时不可用' }, 500)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 挂载页面

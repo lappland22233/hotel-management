@@ -157,7 +157,7 @@ function close(): void {
   <ElDialog
     :model-value="props.visible"
     title="生成邀请码"
-    width="520px"
+    width="560px"
     :close-on-click-modal="false"
     @update:model-value="(value: boolean) => !value && close()"
   >
@@ -244,7 +244,7 @@ function close(): void {
 
 /* 错误文字：使用维修状态的告警色，字号与说明文字一致 */
 .invite-error {
-  color: var(--color-status-maintenance);
+  color: var(--color-danger);
   font-size: var(--font-size-body-sm);
 }
 

@@ -42,22 +42,24 @@ function readItems(body: unknown): PublicHotel[] {
       ? ((body as { items: unknown[] }).items ?? [])
       : []
   // 先过滤结构非法项（保障下拉可渲染），再补齐 enabled 默认值
-  return list
-    .filter(
-      (item): item is PublicHotel =>
-        // 必须是对象
-        typeof item === 'object' &&
-        // 排除 null
-        item !== null &&
-        // id 必须是字符串
-        typeof (item as PublicHotel).id === 'string' &&
-        // id 不能为空，否则无法作为下拉值提交
-        (item as PublicHotel).id.length > 0 &&
-        // name 必须是字符串，保证有可展示文案
-        typeof (item as PublicHotel).name === 'string',
-    )
-    // 归一化 enabled：只有显式 false 才算停用，缺省视为启用（兼容老响应）
-    .map((item) => ({ id: item.id, name: item.name, enabled: item.enabled !== false }))
+  return (
+    list
+      .filter(
+        (item): item is PublicHotel =>
+          // 必须是对象
+          typeof item === 'object' &&
+          // 排除 null
+          item !== null &&
+          // id 必须是字符串
+          typeof (item as PublicHotel).id === 'string' &&
+          // id 不能为空，否则无法作为下拉值提交
+          (item as PublicHotel).id.length > 0 &&
+          // name 必须是字符串，保证有可展示文案
+          typeof (item as PublicHotel).name === 'string',
+      )
+      // 归一化 enabled：只有显式 false 才算停用，缺省视为启用（兼容老响应）
+      .map((item) => ({ id: item.id, name: item.name, enabled: item.enabled !== false }))
+  )
 }
 
 /**

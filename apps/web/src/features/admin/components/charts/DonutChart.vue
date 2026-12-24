@@ -3,7 +3,7 @@
  * 环形图（手写内联 SVG，不引入任何图表库）。
  *
  * - 用 `stroke-dasharray` + `stroke-dashoffset` 把圆按占比切成多段，避免路径计算；
- * - 图例由父组件渲染（便于与筛选联动），本组件通过 `select` 事件抛出被点击的分段；
+ * - 图例由父组件渲染（便于与筛选联动），分片本身不绑定鼠标点击；
  * - 无数据（或全部为 0）时渲染空态，不画空环。
  */
 // 引入 computed：分段占比、弧长、无障碍文案都由 props 派生，需要缓存
@@ -22,9 +22,6 @@ const props = defineProps<{
   /** 无数据时的空态文案 */
   emptyText?: string
 }>()
-
-// 组件事件：点击某一段时向上抛出该段名称，由父级联动图例/筛选，组件自身不持有筛选状态
-const emit = defineEmits<{ select: [label: string] }>()
 
 // SVG 逻辑画布边长：正方形，保证圆环不变形
 const SIZE = 180
@@ -98,11 +95,6 @@ const ariaText = computed(() => {
   // 汇总成一句：总数 + 各段明细，读屏逐字播报即可理解占比
   return `环形图：共 ${total.value.toLocaleString('zh-CN')}，${detail}`
 })
-
-// 分段点击处理：仅做事件转发，筛选状态由父级（图例/列表）统一维护
-function handleSelect(label: string): void {
-  emit('select', label)
-}
 </script>
 
 <template>
@@ -137,7 +129,6 @@ function handleSelect(label: string): void {
         :stroke-dasharray="arc.dashArray"
         :stroke-dashoffset="arc.dashOffset"
         :transform="`rotate(-90 ${CENTER} ${CENTER})`"
-        @click="handleSelect(arc.label)"
       >
         <!-- 单段提示：名称、数量与百分比，悬停可见 -->
         <title>{{ arc.title }}</title>
@@ -198,13 +189,13 @@ function handleSelect(label: string): void {
 /* 圆心小字：弱化色 + 11px，只作口径说明不抢数字焦点 */
 .donut-chart__center-label {
   fill: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
 }
 
 /* 圆心大字：主文字色 + 20px 半粗 + 等宽数字，保证总数对齐不跳动 */
 .donut-chart__center-value {
   fill: var(--color-text);
-  font-size: 20px;
+  font-size: var(--font-size-title-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

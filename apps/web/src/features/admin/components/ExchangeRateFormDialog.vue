@@ -9,15 +9,8 @@
 // 组合式 API：computed 派生标题与编辑态，reactive 保存表单，ref 保存实例与请求状态，watch 在打开时回填
 import { computed, reactive, ref, watch } from 'vue'
 // Element Plus 按需组件：按钮、弹窗、表单及其字段、输入框、数字输入框、消息提示
-import {
-  ElButton,
-  ElDialog,
-  ElForm,
-  ElFormItem,
-  ElInput,
-  ElInputNumber,
-  ElMessage,
-} from 'element-plus'
+import { ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage } from 'element-plus'
+import FormDialog from '@/shared/FormDialog.vue'
 // 表单实例与校验规则类型，用于手动触发校验
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -185,15 +178,17 @@ function close(): void {
 </script>
 
 <template>
-  <ElDialog
+  <FormDialog
     :model-value="props.visible"
     :title="title"
-    width="480px"
-    :close-on-click-modal="false"
+    size="sm"
+    :loading="submitting"
     @update:model-value="(value: boolean) => !value && close()"
+    @submit="submit"
   >
     <!-- 汇率表单：绑定表单对象与校验规则，标签置顶，回车提交时阻止默认刷新 -->
     <ElForm
+      class="ui-form"
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -230,41 +225,22 @@ function close(): void {
       </ElFormItem>
 
       <!-- 说明文案：实时展示当前汇率方向，并强调只影响展示折算、不改写历史金额 -->
-      <p class="form-hint">
+      <p class="ui-form-hint">
         汇率只用于展示折算与报表估算，不改写已记录的金额；1 CNY ≈
         {{ form.ratePerCny }} {{ form.currency || '目标币' }}。缺少汇率的币种不会被按 1:1 估算。
       </p>
 
       <!-- 整体保存失败提示，role=alert 供读屏软件即时播报 -->
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="ui-form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>
 
     <!-- 底部操作区：取消与保存 -->
-    <template #footer>
-      <!-- 取消按钮：保存中禁用 -->
-      <ElButton :disabled="submitting" @click="close">取消</ElButton>
-      <!-- 保存按钮：提交时显示 loading，防止重复写入 -->
-      <ElButton type="primary" :loading="submitting" @click="submit">保存</ElButton>
-    </template>
-  </ElDialog>
+  </FormDialog>
 </template>
 
 <style scoped>
 /* 汇率数字输入框占满整行宽度，便于查看 6 位小数 */
 .rate-input {
   width: 100%;
-}
-
-/* 说明文案：弱化文本色与小号字，底部留出少量间距 */
-.form-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  margin-bottom: var(--space-2);
-}
-
-/* 错误文案：使用警示红突出保存失败 */
-.form-error {
-  color: var(--color-status-maintenance);
-  font-size: var(--font-size-body-sm);
 }
 </style>

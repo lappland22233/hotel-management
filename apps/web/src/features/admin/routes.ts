@@ -28,7 +28,12 @@ export const adminRoutes: RouteRecordRaw[] = [
     // 布局组件：提供侧栏菜单、顶栏（门店/币种切换）与内容区
     component: AdminLayout,
     // 父级元信息：进入后台任意页面都要求登录且具备房态查看权限
-    meta: { title: '房态看板', requiresAuth: true, permissions: ['room:view'] },
+    meta: {
+      title: '房态看板',
+      surface: 'admin',
+      requiresAuth: true,
+      permissions: ['room:view'],
+    },
     // 子路由数组：按侧栏菜单顺序排列
     children: [
       // 房态看板（后台默认首页）

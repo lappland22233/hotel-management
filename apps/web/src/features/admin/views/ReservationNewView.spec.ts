@@ -40,7 +40,7 @@ vi.mock('../api/admin-api', () => ({
   fetchPublicRoomTypes: (...args: unknown[]) => fetchPublicRoomTypes(...args),
   // 转发新建预订
   createReservation: (...args: unknown[]) => createReservation(...args),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 用 hoisted 提升路由 mock
@@ -55,7 +55,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({
   // 两者都指向 mock，便于统一断言
   useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
@@ -83,7 +83,7 @@ const DELUXE = {
   currency: 'CNY',
   // 上架状态
   enabled: true,
-// 结束夹具
+  // 结束夹具
 }
 
 // 房型夹具：行政套房（金额更高、容量更大）
@@ -108,7 +108,7 @@ const SUITE = {
   currency: 'CNY',
   // 上架状态
   enabled: true,
-// 结束夹具
+  // 结束夹具
 }
 
 // 挂载页面并等待初始化请求完成
@@ -119,7 +119,7 @@ async function mountView(): Promise<VueWrapper> {
   await flushPromises()
   // 返回 wrapper
   return wrapper
-// 结束 mountView
+  // 结束 mountView
 }
 
 /** 通过组件事件设置日期区间，避免依赖日期面板的交互细节 */
@@ -129,7 +129,7 @@ async function pickDates(wrapper: VueWrapper, range: [string, string]): Promise<
   wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', range)
   // 等待响应式更新与可售查询
   await flushPromises()
-// 结束 pickDates
+  // 结束 pickDates
 }
 
 // 通过组件事件切换房型下拉值
@@ -138,16 +138,16 @@ async function pickRoomType(wrapper: VueWrapper, id: string): Promise<void> {
   wrapper.findComponent(ElSelect).vm.$emit('update:modelValue', id)
   // 等待更新与可售查询完成
   await flushPromises()
-// 结束 pickRoomType
+  // 结束 pickRoomType
 }
 
 // 填写联系人姓名与电话
 async function fillContact(wrapper: VueWrapper): Promise<void> {
-  // 姓名输入框写张三
-  await wrapper.find('input[placeholder="请输入客人姓名"]').setValue('张三')
+  // 姓名输入框写张三（字段统一称「联系人」）
+  await wrapper.find('input[placeholder="请输入联系人姓名"]').setValue('张三')
   // 电话输入框写假号码
-  await wrapper.find('input[placeholder="请输入客人电话"]').setValue('13800000000')
-// 结束 fillContact
+  await wrapper.find('input[placeholder="请输入联系人电话"]').setValue('13800000000')
+  // 结束 fillContact
 }
 
 // 点击「创建预订」并等待校验与请求完成
@@ -166,7 +166,7 @@ async function submit(wrapper: VueWrapper): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150))
   // 再等 150ms 跨过 Element Plus 校验错误防抖
   await flushPromises()
-// 最后冲洗一次，确保界面与事件落地
+  // 最后冲洗一次，确保界面与事件落地
 }
 // 结束 submit
 
@@ -193,7 +193,7 @@ beforeEach(() => {
     page: 1,
     // 页码
     pageSize: 100,
-  // 分页大小设为 100（一次性取全部）
+    // 分页大小设为 100（一次性取全部）
   })
   // 结束房型响应
   fetchPublicRoomTypes.mockResolvedValue({
@@ -207,7 +207,7 @@ beforeEach(() => {
     page: 1,
     // 结束 beforeEach
     pageSize: 100,
-  // 结束 beforeEach
+    // 结束 beforeEach
   })
 })
 
@@ -215,7 +215,7 @@ beforeEach(() => {
 afterEach(() => {
   // 清空调用记录但保留实现
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：新建预订页的摘要、可售与提交
@@ -238,7 +238,7 @@ describe('ReservationNewView', () => {
     expect(fetchPublicRoomTypes).toHaveBeenCalledWith(
       // 两个日期都进入查询条件
       expect.objectContaining({ checkinDate: '2027-01-08', checkoutDate: '2027-01-10' }),
-    // 结束断言
+      // 结束断言
     )
     // 断言：摘要显示 2 晚（房晚按含入住日不含离店日计算）
     expect(wrapper.text()).toContain('2 晚')
@@ -247,7 +247,7 @@ describe('ReservationNewView', () => {
     expect(wrapper.text()).toContain('¥1,360.00')
     // 断言：提示「所选区间还有房」，引导用户放心提交
     expect(wrapper.text()).toContain('所选区间还有房')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：切换房型后摘要金额随之变化，售罄房型给出提示
@@ -267,7 +267,7 @@ describe('ReservationNewView', () => {
     expect(wrapper.text()).toContain('¥2,560.00')
     // 断言：明确提示所选区间已无房，但仍允许提交由后端裁决（避免前端误拦）
     expect(wrapper.text()).toContain('所选区间已无房，仍可提交由后端裁决')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：提交带幂等键并跳回预订列表
@@ -302,13 +302,13 @@ describe('ReservationNewView', () => {
       contactName: '张三',
       // 联系人电话
       contactPhone: '13800000000',
-    // 结束 payload 断言
+      // 结束 payload 断言
     })
     // 断言：幂等键是字符串（由前端生成，防止重复下单）
     expect(typeof key).toBe('string')
     // 断言：成功后跳回预订列表页
     expect(mocks.replace).toHaveBeenCalledWith('/admin/reservations')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：提交失败回填字段错误并保留已填内容
@@ -325,9 +325,9 @@ describe('ReservationNewView', () => {
         status: 400,
         // 字段错误落在联系电话
         fieldErrors: { contactPhone: '联系电话格式不正确' },
-      // 结束错误构造
+        // 结束错误构造
       }),
-    // 结束错误构造
+      // 结束错误构造
     )
     // 挂载页面
     const wrapper = await mountView()
@@ -345,13 +345,13 @@ describe('ReservationNewView', () => {
     expect(wrapper.text()).toContain('联系电话格式不正确')
     // 断言开始
     expect(
-      // 读取客人姓名输入框的原生值
-      (wrapper.find('input[placeholder="请输入客人姓名"]').element as HTMLInputElement).value,
-    // 断言：输入内容仍为张三，失败不得清空用户已填内容
+      // 读取联系人姓名输入框的原生值
+      (wrapper.find('input[placeholder="请输入联系人姓名"]').element as HTMLInputElement).value,
+      // 断言：输入内容仍为张三，失败不得清空用户已填内容
     ).toBe('张三')
     // 断言：没有跳转列表页
     expect(mocks.replace).not.toHaveBeenCalled()
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：缺少入住区间时不提交
@@ -368,7 +368,7 @@ describe('ReservationNewView', () => {
     expect(createReservation).not.toHaveBeenCalled()
     // 断言：给出「请选择有效的入住与离店日期」提示
     expect(wrapper.text()).toContain('请选择有效的入住与离店日期')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

@@ -14,16 +14,8 @@
 // 引入 Vue 组合式 API：computed 派生标题与金额预览、reactive 表单、ref 局部状态、watch 监听打开
 import { computed, reactive, ref, watch } from 'vue'
 // 引入 Element Plus 弹窗、表单、输入、数字输入等组件
-import {
-  ElButton,
-  ElDialog,
-  ElForm,
-  ElFormItem,
-  ElInput,
-  ElInputNumber,
-  ElMessage,
-  ElSwitch,
-} from 'element-plus'
+import { ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElSwitch } from 'element-plus'
+import FormDialog from '@/shared/FormDialog.vue'
 // 以类型方式引入表单实例与校验规则类型，仅用于编译期类型检查
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -309,15 +301,17 @@ const previewCents = computed(() => yuanToCents(form.nightlyRateYuan || 0))
 </script>
 
 <template>
-  <ElDialog
+  <FormDialog
     :model-value="props.visible"
     :title="title"
-    width="560px"
-    :close-on-click-modal="false"
+    size="md"
+    :loading="submitting"
     @update:model-value="(value: boolean) => !value && close()"
+    @submit="submit"
   >
     <!-- 房型表单：绑定实例、模型与规则；阻止默认提交后走自定义提交逻辑 -->
     <ElForm
+      class="ui-form"
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -337,7 +331,7 @@ const previewCents = computed(() => yuanToCents(form.nightlyRateYuan || 0))
       </ElFormItem>
 
       <!-- 网格容器：把人数、价格、币种、启用四个短字段并排，节省纵向空间 -->
-      <div class="form-grid">
+      <div class="ui-form-grid">
         <!-- 入住人数：数字框限定 1–20 且必须为整数 -->
         <ElFormItem label="入住人数上限" prop="capacity" :error="fieldErrors.capacity">
           <!-- 人数数字框：最小 1、最大 20、步长 1，step-strictly 禁止非整数输入 -->
@@ -403,7 +397,7 @@ const previewCents = computed(() => yuanToCents(form.nightlyRateYuan || 0))
       </ElFormItem>
 
       <!-- 金额预览说明：展示换算后的分值，说明后端以整数分存储 -->
-      <p class="form-hint">
+      <p class="ui-form-hint">
         保存后金额为
         <!-- 金额展示：把预览分值按当前币种格式化，帮助用户确认最终存储金额 -->
         <MoneyText
@@ -413,37 +407,9 @@ const previewCents = computed(() => yuanToCents(form.nightlyRateYuan || 0))
       </p>
 
       <!-- 整体错误提示：仅在有错误时渲染，role=alert 便于读屏播报 -->
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="ui-form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>
 
     <!-- 底部按钮插槽：取消与保存 -->
-    <template #footer>
-      <!-- 取消按钮：提交中禁用，点击走统一关闭流程 -->
-      <ElButton :disabled="submitting" @click="close">取消</ElButton>
-      <!-- 保存按钮：主按钮，提交中显示 loading -->
-      <ElButton type="primary" :loading="submitting" @click="submit">保存</ElButton>
-    </template>
-  </ElDialog>
+  </FormDialog>
 </template>
-
-<style scoped>
-/* 短字段网格：自适应列宽，每列至少 160px，空间足够时自动多列排布 */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0 var(--space-4);
-}
-
-/* 表单辅助说明：弱化颜色与字号，底部留白避免与下个元素贴在一起 */
-.form-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  margin-bottom: var(--space-2);
-}
-
-/* 整体错误文字：使用维修状态的告警色，字号与说明文字一致 */
-.form-error {
-  color: var(--color-status-maintenance);
-  font-size: var(--font-size-body-sm);
-}
-</style>

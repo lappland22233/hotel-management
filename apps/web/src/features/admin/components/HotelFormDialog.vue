@@ -7,7 +7,8 @@
 // 组合式 API：computed 派生编辑态与标题，reactive 保存表单，ref 保存实例与请求状态，watch 在打开时同步数据
 import { computed, reactive, ref, watch } from 'vue'
 // Element Plus 按需组件：按钮、弹窗、表单及其字段、输入框、消息提示、开关
-import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElSwitch } from 'element-plus'
+import { ElForm, ElFormItem, ElInput, ElMessage, ElSwitch } from 'element-plus'
+import FormDialog from '@/shared/FormDialog.vue'
 // 表单实例与校验规则类型，用于提交前统一校验
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -202,15 +203,17 @@ function close(): void {
 </script>
 
 <template>
-  <ElDialog
+  <FormDialog
     :model-value="props.visible"
     :title="title"
-    width="560px"
-    :close-on-click-modal="false"
+    size="md"
+    :loading="submitting"
     @update:model-value="(value: boolean) => !value && close()"
+    @submit="submit"
   >
     <!-- 门店表单：绑定表单对象与校验规则，标签置顶，回车提交时阻止默认刷新 -->
     <ElForm
+      class="ui-form"
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -234,7 +237,7 @@ function close(): void {
       </ElFormItem>
 
       <!-- 三列自适应网格：时区、本币与启用状态并排展示 -->
-      <div class="form-grid">
+      <div class="ui-form-grid">
         <!-- 时区：IANA 名称，保存后用于房态看板判断当地「今天」 -->
         <ElFormItem label="时区" prop="timeZone" :error="fieldErrors.timeZone">
           <!-- 时区输入框，占位给出标准 IANA 名称示例 -->
@@ -255,42 +258,14 @@ function close(): void {
       </div>
 
       <!-- 说明文案：解释本币对历史金额的影响，并提示最后一家门店不可停用 -->
-      <p class="form-hint">
+      <p class="ui-form-hint">
         门店本币决定该店房型与预订金额的记账币种；改本币不会重算历史金额。停用最后一家门店会被服务端拒绝。
       </p>
 
       <!-- 整体保存失败提示，role=alert 供读屏软件即时播报 -->
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="ui-form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>
 
     <!-- 底部操作区：取消与保存 -->
-    <template #footer>
-      <!-- 取消按钮：保存中禁用 -->
-      <ElButton :disabled="submitting" @click="close">取消</ElButton>
-      <!-- 保存按钮：提交时显示 loading，防止重复创建或更新 -->
-      <ElButton type="primary" :loading="submitting" @click="submit">保存</ElButton>
-    </template>
-  </ElDialog>
+  </FormDialog>
 </template>
-
-<style scoped>
-/* 三列表单网格：每列最小 160px，自适应换行，横向间距由 gap 控制、纵向不留额外间距 */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0 var(--space-4);
-}
-
-/* 说明文案：弱化文本色与小号字，底部留出少量间距 */
-.form-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  margin-bottom: var(--space-2);
-}
-
-/* 错误文案：使用警示红突出保存失败 */
-.form-error {
-  color: var(--color-status-maintenance);
-  font-size: var(--font-size-body-sm);
-}
-</style>

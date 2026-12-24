@@ -6,6 +6,8 @@ import { RouterLink, useRoute } from 'vue-router'
 
 // 引入异步区组件：统一处理加载中 / 失败重试 / 内容三种状态
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 统一空态：插画 + 标题 + 说明
+import EmptyState from '@/shared/EmptyState.vue'
 // 引入日期工具：countNights 计算房晚数，hotelToday 提供酒店当地今天的兜底值
 import { countNights, hotelToday } from '@/shared/hotel-date'
 // 引入金额格式化：把「分」为单位的整数按币种展示
@@ -196,14 +198,10 @@ onBeforeUnmount(() => {
     <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="loadDetail">
       <!-- 未找到态：房型已下线或所选人数超出上限时展示，给出返回列表的出口 -->
       <div v-if="!detail" class="room-detail-view__empty">
-        <!-- 装饰符号：纯视觉点缀 -->
-        <span class="room-detail-view__empty-ornament" aria-hidden="true">✦</span>
-        <!-- 空状态标题：直接给结论 -->
-        <p class="room-detail-view__empty-title">未找到该房型</p>
-        <!-- 空状态说明：解释两种可能原因，并给出下一步动作 -->
-        <p class="room-detail-view__empty-desc">
-          该房型可能已下线，或不支持所选入住人数。请返回房型列表查看其他房型。
-        </p>
+        <EmptyState
+          title="未找到该房型"
+          description="该房型可能已下线，或不支持所选入住人数。请返回房型列表查看其他房型。"
+        />
         <!-- 返回列表按钮：保留原筛选条件，避免用户重新设置日期 -->
         <RouterLink :to="listTarget" class="room-detail__pill">返回房型列表</RouterLink>
       </div>
@@ -388,74 +386,34 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  font-size: 13px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-muted);
 }
 
 /* 面包屑链接：次级文字色 + 去下划线，比当前项弱 */
 .room-detail-view__breadcrumb a {
-  color: var(--portal-ink-soft);
+  color: var(--color-text-secondary);
   text-decoration: none;
 }
 
 /* 面包屑链接悬停：转为墨绿，与全站链接反馈一致 */
 .room-detail-view__breadcrumb a:hover {
-  color: var(--portal-green);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
 /* 当前层级项：加深并加粗，明确「你在这里」 */
 .room-detail-view__breadcrumb [aria-current='page'] {
-  color: var(--portal-ink);
+  color: var(--color-text);
   font-weight: 600;
 }
 
-/* 未找到态容器：虚线边框卡片 + 居中排版，与有内容时形成对比 */
+/* 未找到态：由 EmptyState 提供插画与文案，返回按钮居中排列 */
 .room-detail-view__empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-8) var(--space-4);
-  text-align: center;
-  background-color: var(--portal-surface);
-  border: 1px dashed var(--portal-line-strong);
-  border-radius: var(--portal-radius);
-}
-
-/* 未找到态装饰符号：金色小图形 */
-.room-detail-view__empty-ornament {
-  font-size: 20px;
-  color: var(--portal-gold);
-}
-
-/* 未找到态标题：衬线字体，作为空状态主结论 */
-.room-detail-view__empty-title {
-  font-family: var(--portal-serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--portal-ink);
-}
-
-/* 未找到态说明：限制行宽并弱化颜色 */
-.room-detail-view__empty-desc {
-  max-width: 36em;
-  font-size: 14px;
-  color: var(--portal-muted);
-}
-
-/* 覆盖异步区状态块：改为门户卡片样式（白底 + 暖色描边 + 圆角） */
-.room-detail-view :deep(.async-section__state) {
-  padding: var(--space-8) var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-}
-
-/* 覆盖异步区加载动画：环色改为门户配色，顶部高亮用墨绿主色 */
-.room-detail-view :deep(.async-section__spinner) {
-  border-color: var(--portal-line);
-  border-top-color: var(--portal-green);
 }
 
 /* 通用胶囊按钮 */
@@ -466,13 +424,13 @@ onBeforeUnmount(() => {
   justify-content: center;
   min-height: 42px;
   padding: 0 24px;
-  font-size: 14px;
+  font-size: var(--font-size-body-sm);
   font-weight: 600;
-  color: #fbf3e4;
+  color: var(--color-on-inverse);
   letter-spacing: 0.04em;
-  background-color: var(--portal-green);
-  border: 1px solid var(--portal-green);
-  border-radius: 999px;
+  background-color: var(--color-brand);
+  border: 1px solid var(--color-brand);
+  border-radius: var(--radius-pill);
   text-decoration: none;
   transition:
     background-color 0.15s ease,
@@ -482,24 +440,24 @@ onBeforeUnmount(() => {
 
 /* 主胶囊按钮悬停：加深墨绿，给出按下前的反馈 */
 .room-detail__pill:hover {
-  color: #fbf3e4;
-  background-color: var(--portal-green-dark);
-  border-color: var(--portal-green-dark);
+  color: var(--color-on-inverse);
+  background-color: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
   text-decoration: none;
 }
 
 /* 深底场景的次要胶囊按钮：透明底 + 半透明描边，适配预订卡的深色背景 */
 .room-detail__pill--dark {
-  color: #f4e6cf;
+  color: var(--color-on-inverse);
   background-color: transparent;
-  border-color: rgb(239 224 204 / 40%);
+  border-color: color-mix(in srgb, var(--color-on-inverse) 40%, transparent);
 }
 
 /* 深底次要按钮悬停：反转为金色实底深字，形成明确对比 */
 .room-detail__pill--dark:hover {
-  color: var(--portal-ink);
-  background-color: var(--portal-gold-soft);
-  border-color: var(--portal-gold-soft);
+  color: var(--color-text);
+  background-color: var(--color-accent-highlight);
+  border-color: var(--color-accent-highlight);
 }
 
 /* 详情主体栅格：移动端单列（仅间距），桌面端由媒体查询改为「画廊+信息 / 预订卡」两列 */
@@ -512,17 +470,17 @@ onBeforeUnmount(() => {
 /* 画廊卡片：白底描边 + 圆角阴影，overflow 裁掉图片与缩略图的溢出 */
 .room-detail__gallery {
   overflow: hidden;
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-  box-shadow: 0 10px 30px rgb(36 25 30 / 6%);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 大图舞台：相对定位 + 裁切，作为无处显示时的聚焦区域 */
 .room-detail__stage {
   position: relative;
   overflow: hidden;
-  background-color: #efe1c9;
+  background-color: var(--color-surface-subtle);
 }
 
 /* 大图：固定 16/10 比例 + cover 裁切，保证不同尺寸图片观感一致 */
@@ -539,11 +497,16 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 100%;
   aspect-ratio: 16 / 10;
-  font-family: var(--portal-serif);
-  font-size: 14px;
-  color: var(--portal-muted);
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text-muted);
   background:
-    repeating-linear-gradient(45deg, rgb(205 181 147 / 18%) 0 12px, transparent 12px 24px), #f3e7d4;
+    repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--color-border-strong) 18%, transparent) 0 12px,
+      transparent 12px 24px
+    ),
+    var(--color-surface-subtle);
 }
 
 /* 缩略图条：横向排列，图片多时允许横向滚动而不换行挤压 */
@@ -561,7 +524,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: none;
   border: 2px solid transparent;
-  border-radius: var(--portal-radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
   opacity: 0.72;
   transition:
@@ -576,7 +539,7 @@ onBeforeUnmount(() => {
 
 /* 选中的缩略图：金色描边 + 完全不透明，明确当前大图来源 */
 .room-detail__thumb.is-active {
-  border-color: var(--portal-gold);
+  border-color: var(--color-accent);
   opacity: 1;
 }
 
@@ -595,9 +558,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
 }
 
 /* 信息头部：标题块与状态角标两端对齐，角标不参与收缩 */
@@ -610,18 +573,18 @@ onBeforeUnmount(() => {
 
 /* 标题块小标签：金色小字 + 大字距，作为「客房」栏目提示 */
 .room-detail__eyebrow {
-  font-size: 12px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.18em;
 }
 
 /* 房型名称：衬线大字号标题，页面视觉核心 */
 .room-detail__heading h1 {
   margin-top: var(--space-1);
-  font-family: var(--portal-serif);
-  font-size: 28px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.03em;
 }
 
@@ -629,33 +592,33 @@ onBeforeUnmount(() => {
 .room-detail__status {
   flex: 0 0 auto;
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 600;
   letter-spacing: 0.06em;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* 可售角标：浅绿底 + 深绿字，传达正向信号 */
 .room-detail__status.is-available {
-  color: #1f4a35;
-  background-color: #edf5ef;
-  border-color: #b9d3c2;
+  color: var(--tone-positive-fg);
+  background-color: var(--tone-positive-bg);
+  border-color: var(--tone-positive-border);
 }
 
 /* 无房角标：浅红底 + 酒红字，传达负向信号但不刺眼 */
 .room-detail__status.is-soldout {
-  color: #7c3a32;
-  background-color: #fbeeeb;
-  border-color: #e2bdb5;
+  color: var(--tone-neutral-fg);
+  background-color: var(--tone-neutral-bg);
+  border-color: var(--tone-neutral-border);
 }
 
 /* 房型介绍：限制约 48 字符宽的行长并放大字号，提升长文可读性 */
 .room-detail__description {
   max-width: 48em;
-  font-size: 15px;
+  font-size: var(--font-size-body-sm);
   line-height: 1.85;
-  color: var(--portal-ink-soft);
+  color: var(--color-text-secondary);
 }
 
 /* 关键参数块：米色底 + 小圆角，与正文区分；移动端单列 */
@@ -664,31 +627,31 @@ onBeforeUnmount(() => {
   gap: var(--space-3);
   padding: var(--space-4);
   margin: 0;
-  background-color: #f8f0e2;
-  border-radius: var(--portal-radius-sm);
+  background-color: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
 }
 
 /* 参数字段名：金色小字 + 字间距，作为弱化标签 */
 .room-detail__fact dt {
-  font-size: 11px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.1em;
 }
 
 /* 参数字段值：深棕正文色，与标签形成主次对比 */
 .room-detail__fact dd {
   margin: 2px 0 0;
-  font-size: 14px;
-  color: var(--portal-ink);
+  font-size: var(--font-size-body-sm);
+  color: var(--color-text);
 }
 
 /* 设施小标题：衬线字体，与下方标签形成层级 */
 .room-detail__amenities h2 {
   margin-bottom: var(--space-3);
-  font-family: var(--portal-serif);
-  font-size: 17px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.04em;
 }
 
@@ -705,11 +668,11 @@ onBeforeUnmount(() => {
 /* 单个设施标签：浅底细边的胶囊徽标 */
 .room-detail__amenities li {
   padding: 4px 12px;
-  font-size: 13px;
-  color: var(--portal-ink-soft);
-  background-color: #f5eddf;
-  border: 1px solid var(--portal-line);
-  border-radius: 999px;
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
 }
 
 /* 预订卡：深棕底金字，与首页主视觉呼应 */
@@ -719,28 +682,37 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-4);
-  color: #efe0cc;
+  color: var(--color-on-inverse);
   background:
-    radial-gradient(circle at 85% 8%, rgb(221 180 130 / 16%), transparent 46%),
-    linear-gradient(160deg, #2b1e22 0%, #24191e 60%, #1e3027 100%);
-  border: 1px solid #3d2d2c;
-  border-radius: var(--portal-radius);
-  box-shadow: var(--portal-shadow);
+    radial-gradient(
+      circle at 85% 8%,
+      color-mix(in srgb, var(--color-accent-highlight) 16%, transparent),
+      transparent 46%
+    ),
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--color-surface-inverse) 88%, var(--color-brand)) 0%,
+      var(--color-surface-inverse) 60%,
+      color-mix(in srgb, var(--color-surface-inverse) 80%, var(--color-brand)) 100%
+    );
+  border: 1px solid color-mix(in srgb, var(--color-on-inverse) 12%, transparent);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-md);
 }
 
 /* 预订卡标题：深底上的米白衬线字，保证对比度可读 */
 .room-detail__booking h2 {
-  font-family: var(--portal-serif);
-  font-size: 18px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
-  color: #fffaf0;
+  color: var(--color-on-inverse);
   letter-spacing: 0.04em;
 }
 
 /* 价格区：底部金色细线分隔，把价格与下方联系方式区分开 */
 .room-detail__price {
   padding-bottom: var(--space-4);
-  border-bottom: 1px solid rgb(221 180 130 / 25%);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent-highlight) 25%, transparent);
 }
 
 /* 主价格行：金额与单位按基线对齐 */
@@ -752,42 +724,42 @@ onBeforeUnmount(() => {
 
 /* 金额数字：浅金大字号，是预订卡里最强的视觉焦点 */
 .room-detail__price-amount {
-  font-family: var(--portal-serif);
-  font-size: 34px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display-sm);
   font-weight: 700;
   line-height: 1.1;
-  color: var(--portal-gold-soft);
+  color: var(--color-accent-highlight);
 }
 
 /* 价格单位：半透明米色小字，弱化处理 */
 .room-detail__price-unit {
-  font-size: 13px;
-  color: rgb(239 224 204 / 70%);
+  font-size: var(--font-size-meta);
+  color: color-mix(in srgb, var(--color-on-inverse) 70%, transparent);
 }
 
 /* 参考总价说明：最小字号 + 更低透明度，属于辅助信息 */
 .room-detail__price-note {
   margin-top: var(--space-2);
-  font-size: 12px;
-  color: rgb(239 224 204 / 68%);
+  font-size: var(--font-size-caption);
+  color: color-mix(in srgb, var(--color-on-inverse) 68%, transparent);
 }
 
 /* 无房提示：酒红半透明底 + 左侧亮边条，在深底上仍然醒目 */
 .room-detail__soldout {
   padding: var(--space-3);
-  font-size: 13px;
-  color: #f6d9d2;
-  background-color: rgb(124 58 50 / 32%);
-  border: 1px solid rgb(214 138 125 / 45%);
-  border-left: 3px solid #d68a7d;
-  border-radius: var(--portal-radius-sm);
+  font-size: var(--font-size-meta);
+  color: color-mix(in srgb, var(--color-danger) 18%, var(--color-on-inverse));
+  background-color: color-mix(in srgb, var(--color-danger) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 45%, transparent);
+  border-left: 3px solid color-mix(in srgb, var(--color-danger) 55%, var(--color-on-inverse));
+  border-radius: var(--radius-control);
 }
 
 /* 预订说明与兜底提示：限制行宽，保证深底上的长句可读 */
 .room-detail__booking-note {
   max-width: 44em;
-  font-size: 13px;
-  color: rgb(239 224 204 / 74%);
+  font-size: var(--font-size-meta);
+  color: color-mix(in srgb, var(--color-on-inverse) 74%, transparent);
 }
 
 /* 联系方式列表：移动端单列，桌面端两列 */
@@ -799,30 +771,30 @@ onBeforeUnmount(() => {
 
 /* 联系类型标签：浅金小字 + 字间距，用于与内容区分层级 */
 .room-detail__contact-item dt {
-  font-size: 11px;
-  color: var(--portal-gold-soft);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent-highlight);
   letter-spacing: 0.12em;
 }
 
 /* 联系内容：米色正文 + 允许断词，长邮箱在深底卡片中也不会溢出 */
 .room-detail__contact-item dd {
   margin: 2px 0 0;
-  font-size: 13px;
-  color: #f4e6cf;
+  font-size: var(--font-size-meta);
+  color: var(--color-on-inverse);
   word-break: break-word;
 }
 
 /* 可点击联系方式：金色半透明下划线暗示链接 */
 .room-detail__contact-item dd a {
-  color: #f4e6cf;
+  color: var(--color-on-inverse);
   text-decoration: none;
-  border-bottom: 1px solid rgb(221 180 130 / 45%);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent-highlight) 45%, transparent);
 }
 
 /* 联系链接悬停：提亮文字与下划线，明确可点击 */
 .room-detail__contact-item dd a:hover {
-  color: #fffaf0;
-  border-bottom-color: var(--portal-gold-soft);
+  color: var(--color-on-inverse);
+  border-bottom-color: var(--color-accent-highlight);
   text-decoration: none;
 }
 
@@ -889,7 +861,7 @@ onBeforeUnmount(() => {
 
   /* 宽屏下房型名称放大，增强详情页的主标题气势 */
   .room-detail__heading h1 {
-    font-size: 32px;
+    font-size: var(--font-size-display-sm);
   }
 }
 </style>

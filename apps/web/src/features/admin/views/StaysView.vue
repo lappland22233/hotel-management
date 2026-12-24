@@ -14,25 +14,28 @@ import {
   ElButton,
   ElEmpty,
   ElMessage,
-  ElMessageBox,
-  ElPagination,
   ElTable,
   ElTableColumn,
   ElTabPane,
   ElTabs,
-  ElTag,
 } from 'element-plus'
 
 // 基于角色的权限判定：决定是否展示「办理入住/办理退房」按钮
 import { hasPermission } from '@/features/auth/permissions'
 // 读取当前登录用户，用于取出角色做权限判断
 import { currentUser } from '@/features/auth/session'
-// 通用异步区块：统一处理加载中、错误重试与空态
-import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头与数据表格卡片：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
 // 金额展示组件：把「分」为单位的房价按币种格式化，避免各页面自行换算
 import MoneyText from '@/shared/MoneyText.vue'
+// 预订状态徽标：记录状态统一显示为「已预订 / 入住中」，不再写「未入住 / 在住」
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { reservationStatusBadge } from '@/shared/status'
 // 统一失败描述：把异常转换成可直接展示给用户的中文提示
 import { describeSubmitFailure } from '@/shared/form-errors'
+// 统一二次确认出口：取消返回 false
+import { confirmAction } from '@/shared/feedback'
 // 管理端 API：退房、按 id 取预订详情（入住弹窗需要完整信息）、预订分页列表、房型字典
 import {
   checkOutReservation,
@@ -176,17 +179,12 @@ async function handleCheckedIn(): Promise<void> {
 // 办理退房：二次确认（说明房态会转待清洁且不可撤销），确认后带幂等键调用退房接口
 async function checkOut(row: ReservationSummary): Promise<void> {
   // 二次确认：退房不可撤销且会改变房态，必须让用户明确知悉后果
-  try {
-    // 确认框文案带上联系人姓名与房态影响说明
-    await ElMessageBox.confirm(
-      `办理退房后房间会立即变为待清洁，且不能继续登记在住，操作不可撤销。确认「${row.contactName}」退房？`,
-      '办理退房',
-      { confirmButtonText: '确认退房', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    // 用户取消或关闭弹窗：直接返回，不发请求
-    return
-  }
+  const confirmed = await confirmAction(
+    `办理退房后房间会立即变为「待清洁」，且不能继续登记在住，操作不可撤销。确认「${row.contactName}」退房？`,
+    { title: '办理退房', confirmText: '确认退房', cancelText: '取消', type: 'warning' },
+  )
+  // 用户取消或关闭弹窗：直接返回，不发请求
+  if (!confirmed) return
 
   // 记录正在退房的预订 id，令该行按钮进入 loading
   checkingOutId.value = row.id
@@ -245,135 +243,111 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 <template>
   <section class="stays">
-    <!-- 页面头部：标题 + 说明，说明本页两个页签各自能做什么 -->
-    <header class="stays__header">
-      <!-- 页面标题：与左侧导航「入住退房」菜单对应 -->
-      <h2 class="stays__title">入住退房</h2>
-      <!-- 页面说明：一句话交代待入住与在住两个视角的操作 -->
-      <p class="stays__hint">为待入住预订分配房间并办理入住，为在住客人办理退房。</p>
-    </header>
+    <!-- 页面头：唯一 h1 与业务说明 -->
+    <PageHeader title="入住退房" hint="为待入住预订分配房间并办理入住，为在住住客办理退房。" />
 
-    <!-- 主卡片：包含页签与下方列表 -->
+    <!-- 主卡片：包含页签与下方共享数据表格 -->
     <div class="surface-card stays__body">
       <!-- 页签容器：v-model 绑定当前页签，tab-change 时重置分页并重新加载 -->
       <ElTabs v-model="tab" @tab-change="switchTab">
         <!-- 待入住页签：name 必须与 StayTab 取值一致，作为后端状态的映射依据 -->
         <ElTabPane label="待入住" name="arriving" />
-        <!-- 在住页签：展示已办理入住的客人，可执行退房 -->
+        <!-- 在住页签：展示已办理入住的住客，可执行退房 -->
         <ElTabPane label="在住" name="in_house" />
       </ElTabs>
 
-      <!-- 异步区块：统一处理加载中/错误重试/空态，空态文案随页签变化 -->
-      <AsyncSection
+      <DataTableCard
+        flat
+        v-model:page="page"
+        v-model:page-size="pageSize"
         :loading="loading"
         :error="loadError"
         :empty="isEmpty"
-        :empty-text="tab === 'arriving' ? '没有待入住的预订' : '没有在住客人'"
+        :empty-text="tab === 'arriving' ? '没有待入住的预订' : '没有在住住客'"
+        :total="total"
         :on-retry="load"
       >
-        <!-- 表格横向滚动容器：窄屏可左右滑动 -->
-        <div class="stays__table-wrap">
-          <!-- 预订表格：row-key 用 id，stripe 斑马纹，auto 布局自适应列宽 -->
-          <ElTable :data="items" row-key="id" stripe table-layout="auto">
-            <!-- 联系人列：用于前台与客人核对身份 -->
-            <ElTableColumn prop="contactName" label="联系人" min-width="110" />
-            <!-- 房型列：后端只给 roomTypeId，需用房型字典翻译成名称 -->
-            <ElTableColumn label="房型" min-width="140">
-              <!-- 自定义单元格：调用 roomTypeName 做 id → 名称映射 -->
-              <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
-            </ElTableColumn>
-            <!-- 入住日列：预订抵店日期 -->
-            <ElTableColumn prop="checkinDate" label="入住日" min-width="110" />
-            <!-- 离店日列：预订离店日期，决定住宿晚数 -->
-            <ElTableColumn prop="checkoutDate" label="离店日" min-width="110" />
-            <!-- 人数列：该预订的入住人数 -->
-            <ElTableColumn prop="guestCount" label="人数" min-width="80" />
-            <!-- 房间列：已分配房间 id，未分配时显示占位文案 -->
-            <ElTableColumn label="房间" min-width="100">
-              <!-- 自定义单元格：roomId 为空时明确写「未分配」而不是留空 -->
-              <template #default="{ row }">{{ row.roomId ?? '未分配' }}</template>
-            </ElTableColumn>
-            <!-- 金额参考列：展示该房型每晚参考价，供前台口头报价参考 -->
-            <ElTableColumn label="金额参考" min-width="180">
-              <!-- 自定义单元格：先判断房型是否在字典中，再渲染金额 -->
-              <template #default="{ row }">
-                <!-- 房型存在时：展示金额并在后缀标注「／晚」 -->
-                <template v-if="roomTypeOf(row.roomTypeId)">
-                  <!-- 金额展示：取房型每晚参考价（分）与币种；缺失时给 0 与 CNY 兜底 -->
-                  <MoneyText
-                    :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
-                    :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
-                  />／晚
-                </template>
-                <!-- 房型字典缺失时：用破折号占位，避免误显示 0 元 -->
-                <span v-else>—</span>
+        <!-- 预订表格：row-key 用 id，stripe 斑马纹，auto 布局自适应列宽 -->
+        <ElTable :data="items" row-key="id" stripe table-layout="auto">
+          <!-- 联系人列：用于前台与客人核对身份 -->
+          <ElTableColumn prop="contactName" label="联系人" min-width="110" />
+          <!-- 房型列：后端只给 roomTypeId，需用房型字典翻译成名称 -->
+          <ElTableColumn label="房型" min-width="140">
+            <!-- 自定义单元格：调用 roomTypeName 做 id → 名称映射 -->
+            <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
+          </ElTableColumn>
+          <!-- 入住日列：预订抵店日期 -->
+          <ElTableColumn prop="checkinDate" label="入住日" min-width="110" />
+          <!-- 离店日列：预订离店日期，决定住宿晚数 -->
+          <ElTableColumn prop="checkoutDate" label="离店日" min-width="110" />
+          <!-- 人数列：该预订的入住人数 -->
+          <ElTableColumn prop="guestCount" label="人数" min-width="80" />
+          <!-- 房间列：已分配房间 id，未分配时显示占位文案 -->
+          <ElTableColumn label="房间" min-width="100">
+            <!-- 自定义单元格：roomId 为空时明确写「未分配」而不是留空 -->
+            <template #default="{ row }">{{ row.roomId ?? '未分配' }}</template>
+          </ElTableColumn>
+          <!-- 金额参考列：展示该房型每晚参考价，供前台口头报价参考 -->
+          <ElTableColumn label="金额参考" min-width="180">
+            <!-- 自定义单元格：先判断房型是否在字典中，再渲染金额 -->
+            <template #default="{ row }">
+              <!-- 房型存在时：展示金额并在后缀标注「／晚」 -->
+              <template v-if="roomTypeOf(row.roomTypeId)">
+                <!-- 金额展示：取房型每晚参考价（分）与币种；缺失时给 0 与 CNY 兜底 -->
+                <MoneyText
+                  :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
+                  :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
+                />／晚
               </template>
-            </ElTableColumn>
-            <!-- 状态列：用标签区分「未入住」与「在住」 -->
-            <ElTableColumn label="状态" min-width="100">
-              <!-- 自定义单元格：reserved 为主色（未入住），其余按橙色警示（在住待退房） -->
-              <template #default="{ row }">
-                <!-- 状态标签：未入住用主色（待办理入住）、在住用橙色（待办理退房） -->
-                <ElTag
-                  :type="row.status === 'reserved' ? 'primary' : 'warning'"
-                  disable-transitions
-                >
-                  {{ row.status === 'reserved' ? '未入住' : '在住' }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 操作列：按权限与当前页签渲染入住或退房按钮 -->
-            <ElTableColumn label="操作" min-width="140">
-              <!-- 自定义单元格：同一列在不同页签下渲染不同按钮 -->
-              <template #default="{ row }">
-                <!-- 办理入住按钮：仅在有操作权限且处于「待入住」页签时出现 -->
-                <ElButton
-                  v-if="canOperate && tab === 'arriving'"
-                  size="small"
-                  type="primary"
-                  plain
-                  :aria-label="`为 ${row.contactName} 办理入住`"
-                  @click="openCheckIn(row as ReservationSummary)"
-                >
-                  办理入住
-                </ElButton>
-                <!-- 办理退房按钮：仅在有操作权限且处于「在住」页签时出现，danger 提示不可逆 -->
-                <ElButton
-                  v-if="canOperate && tab === 'in_house'"
-                  size="small"
-                  type="danger"
-                  plain
-                  :loading="checkingOutId === row.id"
-                  :aria-label="`为 ${row.contactName} 办理退房`"
-                  @click="checkOut(row as ReservationSummary)"
-                >
-                  办理退房
-                </ElButton>
-                <!-- 无操作权限时给出说明文本，而不是让操作列空着让人困惑 -->
-                <span v-if="!canOperate" class="stays__muted">无办理权限</span>
-              </template>
-            </ElTableColumn>
-            <!-- 表格自身空态 -->
-            <template #empty>
-              <!-- 表格空态：当前页签下没有记录时展示占位说明 -->
-              <ElEmpty description="没有记录" />
+              <!-- 房型字典缺失时：用破折号占位，避免误显示 0 元 -->
+              <span v-else>—</span>
             </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页容器：右对齐 -->
-        <div class="stays__pagination">
-          <!-- 分页器：双向绑定页码与页大小，total 来自当前页签的列表总数 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
+          </ElTableColumn>
+          <!-- 状态列：统一状态徽标显示「已预订 / 入住中」 -->
+          <ElTableColumn label="状态" min-width="100">
+            <!-- 自定义单元格：文案与 tone 来自共享状态登记表 -->
+            <template #default="{ row }">
+              <StatusBadge v-bind="reservationStatusBadge(row.status as ReservationStatus)" />
+            </template>
+          </ElTableColumn>
+          <!-- 操作列：按权限与当前页签渲染入住或退房按钮 -->
+          <ElTableColumn label="操作" min-width="140">
+            <!-- 自定义单元格：同一列在不同页签下渲染不同按钮 -->
+            <template #default="{ row }">
+              <!-- 办理入住按钮：仅在有操作权限且处于「待入住」页签时出现 -->
+              <ElButton
+                v-if="canOperate && tab === 'arriving'"
+                size="small"
+                type="primary"
+                plain
+                :aria-label="`为 ${row.contactName} 办理入住`"
+                @click="openCheckIn(row as ReservationSummary)"
+              >
+                办理入住
+              </ElButton>
+              <!-- 办理退房按钮：仅在有操作权限且处于「在住」页签时出现，danger 提示不可逆 -->
+              <ElButton
+                v-if="canOperate && tab === 'in_house'"
+                size="small"
+                type="danger"
+                plain
+                :loading="checkingOutId === row.id"
+                :aria-label="`为 ${row.contactName} 办理退房`"
+                @click="checkOut(row as ReservationSummary)"
+              >
+                办理退房
+              </ElButton>
+              <!-- 无操作权限时给出说明文本，而不是让操作列空着让人困惑 -->
+              <span v-if="!canOperate" class="stays__muted">无办理权限</span>
+            </template>
+          </ElTableColumn>
+          <!-- 表格自身空态 -->
+          <template #empty>
+            <!-- 表格空态：当前页签下没有记录时展示占位说明 -->
+            <ElEmpty description="没有记录" />
+          </template>
+        </ElTable>
+      </DataTableCard>
     </div>
 
     <!-- 入住登记弹窗：reservation 为按 id 拉取的完整预订详情，saved 后父页面刷新列表 -->
@@ -394,42 +368,12 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
   gap: var(--space-4);
 }
 
-/* 页面头部：因本页头部只有标题与说明，采用纵向紧凑排布 */
-.stays__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 页面主标题字号：与其它管理页保持一致 */
-.stays__title {
-  font-size: var(--font-size-title);
-}
-
-/* 副标题说明：弱化颜色与字号，避免与正文抢注意力 */
-.stays__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
 /* 主卡片内容区：统一内边距，纵向排列页签、表格与分页 */
 .stays__body {
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-/* 表格容器：占满宽度，列较多时横向滚动 */
-.stays__table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
-/* 分页容器：右对齐 */
-.stays__pagination {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* 无权限提示：弱化样式，表明是说明性文本而非可点击操作 */

@@ -60,7 +60,7 @@ describe('RoomStatusDonut', () => {
       'needs_cleaning',
       // 最后可用
       'available',
-    // 结束顺序断言
+      // 结束顺序断言
     ])
     // 断言：中文标签按同一顺序渲染，与房态枚举一一对应
     expect(items.map((item) => item.find('.room-status-donut__label').text())).toEqual([
@@ -74,7 +74,7 @@ describe('RoomStatusDonut', () => {
       '待清洁',
       // 可用标签
       '可用',
-    // 结束标签断言
+      // 结束标签断言
     ])
     // 断言：数量按同一顺序映射，验证数据与展示不错位
     expect(items.map((item) => item.find('.room-status-donut__count').text())).toEqual([
@@ -88,7 +88,7 @@ describe('RoomStatusDonut', () => {
       '2',
       // 可用 12 间
       '12',
-    // 结束数量断言
+      // 结束数量断言
     ])
   })
 
@@ -117,7 +117,7 @@ describe('RoomStatusDonut', () => {
     const wrapper = mount(RoomStatusDonut, {
       // active 表示父级当前的房态筛选值
       props: { counts, active: 'needs_cleaning' },
-    // 结束挂载参数
+      // 结束挂载参数
     })
 
     // 取出待清洁图例项
@@ -152,7 +152,7 @@ describe('RoomStatusDonut', () => {
           // 结束 counts 构造
           maintenance: 0,
         },
-      // 结束挂载参数
+        // 结束挂载参数
       },
     })
 

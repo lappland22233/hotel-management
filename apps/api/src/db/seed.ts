@@ -336,6 +336,64 @@ const exchangeRateSeeds: Array<{ currency: string; rateMicro: number }> = [
 ]
 
 /**
+ * `.env.example` 中公开的演示密码（仅用于本地开发/测试，生产环境禁止使用）。
+ * 键为环境变量名，值与 `apps/api/.env.example` 保持一致；改名时两处要同步。
+ */
+const EXAMPLE_SEED_PASSWORDS: ReadonlyArray<{ name: string; value: string }> = [
+  { name: 'SEED_MANAGER_PASSWORD', value: 'Manager@2026' },
+  { name: 'SEED_FRONT_DESK_PASSWORD', value: 'FrontDesk@2026' },
+  { name: 'SEED_HOUSEKEEPING_PASSWORD', value: 'HouseKeeping@2026' },
+  { name: 'SEED_ATTENDANT_PASSWORD', value: 'Attendant@2026' },
+  { name: 'SEED_OPS_PASSWORD', value: 'OpsAdmin@2026' },
+]
+
+/**
+ * 生产环境种子凭据保护校验（可独立测试）。
+ *
+ * 为什么需要：`.env.example` 里的演示密码是公开的，若被直接带进生产环境，
+ * 任何人都能用示例密码登录经理/运维账号。这里在落库前把关：
+ * - `NODE_ENV=production` 时，缺少任一必需密码或仍等于示例密码 → 抛出明确错误；
+ * - 非生产环境（本地开发/测试）不改变既有行为，继续允许示例密码与原有的缺失提示。
+ *
+ * @param env 环境变量快照（默认 process.env，便于测试注入不同组合）
+ * @throws 生产环境下密码缺失或使用示例密码时抛错，错误信息列出具体变量名
+ */
+export function assertSeedPasswordsSafe(env: NodeJS.ProcessEnv = process.env): void {
+  // 仅生产环境启用保护：本地开发沿用 .env.example 的演示密码，行为不变
+  if (env.NODE_ENV?.trim().toLowerCase() !== 'production') {
+    return
+  }
+  // 缺失的密码变量名
+  const missing: string[] = []
+  // 仍在使用示例密码的变量名
+  const examples: string[] = []
+  // 逐个检查五类演示账号的密码
+  for (const entry of EXAMPLE_SEED_PASSWORDS) {
+    // 去掉首尾空白后判断：空白等同于缺失，且与 requireEnv 的取值口径一致
+    const configured = env[entry.name]?.trim()
+    if (!configured) {
+      missing.push(entry.name)
+      continue
+    }
+    if (configured === entry.value) {
+      examples.push(entry.name)
+    }
+  }
+  // 缺密码优先报：生产环境必须先注入全部必需变量
+  if (missing.length > 0) {
+    throw new Error(
+      `生产环境缺少必填的种子账号密码：${missing.join('、')}，请通过环境变量注入真实密码`,
+    )
+  }
+  // 示例密码禁止上线：列出所有仍在用示例值的变量名，便于一次性替换
+  if (examples.length > 0) {
+    throw new Error(
+      `生产环境禁止使用 .env.example 中的示例密码：${examples.join('、')}，请更换为真实密码后再执行种子脚本`,
+    )
+  }
+}
+
+/**
  * 读取必填环境变量（种子脚本专用）。
  *
  * @param name 环境变量名（如 SEED_MANAGER_PASSWORD）
@@ -388,6 +446,8 @@ interface StaffSeed {
  * 否则同一批数据可能出现不一致。
  */
 function readStaffSeeds(): StaffSeed[] {
+  // 生产环境保护：示例密码或缺失密码在这里直接失败，避免把公开演示账号带上线
+  assertSeedPasswordsSafe()
   // 返回固定顺序的五个账号：经理、前台、保洁、客房服务、运维管理员
   return [
     {

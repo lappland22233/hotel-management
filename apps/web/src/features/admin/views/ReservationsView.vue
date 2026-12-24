@@ -18,23 +18,30 @@ import {
   ElDrawer,
   ElEmpty,
   ElMessage,
-  ElMessageBox,
   ElOption,
-  ElPagination,
   ElSelect,
   ElTable,
   ElTableColumn,
-  ElTag,
 } from 'element-plus'
 
 // 权限判定工具：把角色映射为细粒度能力，避免页面里散落角色字符串
 import { hasPermission } from '@/features/auth/permissions'
 // 当前登录用户：取 role 计算 canManage，未登录时返回 null
 import { currentUser } from '@/features/auth/session'
-// 通用异步区块：统一承载 loading / error / empty 三态与重试回调
+// 通用异步区块：详情抽屉独立加载/错误/空态
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头、筛选栏与数据表格卡片：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import FilterBar from '@/shared/FilterBar.vue'
+import FilterField from '@/shared/FilterField.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
 // 金额展示组件：负责分转元、币种符号与缺失兜底
 import MoneyText from '@/shared/MoneyText.vue'
+// 预订状态徽标：与筛选/表格/详情共用同一文案与 tone
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { reservationStatusBadge } from '@/shared/status'
+// 统一确认出口：取消返回 false，不抛异常
+import { confirmAction } from '@/shared/feedback'
 // 异常翻译：把接口与网络错误转成可直接展示的中文文案
 import { describeSubmitFailure } from '@/shared/form-errors'
 // 按酒店时区格式化时间戳，避免浏览器本地时区造成时间偏移
@@ -207,17 +214,13 @@ async function handleSaved(): Promise<void> {
 
 // 取消预订：先说明业务影响并二次确认，再带幂等键提交
 async function cancel(row: ReservationSummary): Promise<void> {
-  try {
-    // 明确告知「库存释放 / 客人无法入住 / 不可撤销」，并把「保留预订」设为取消按钮
-    await ElMessageBox.confirm(
-      `取消预订后，该日期区间的房型库存会立即释放，客人将无法按原记录入住，操作不可撤销。确认取消「${row.contactName}」的预订？`,
-      '取消预订',
-      { confirmButtonText: '确认取消', cancelButtonText: '保留预订', type: 'warning' },
-    )
-  } catch {
-    // 用户点「保留预订」或关闭确认框：直接返回，不发起任何请求
-    return
-  }
+  // 明确告知「库存释放 / 住客无法按原预订入住 / 不可撤销」，并把「保留预订」设为取消按钮
+  const confirmed = await confirmAction(
+    `取消预订后，该日期区间的房型库存会立即释放，住客将无法按原预订入住，操作不可撤销。确认取消「${row.contactName}」的预订？`,
+    { title: '取消预订', confirmText: '确认取消', cancelText: '保留预订', type: 'warning' },
+  )
+  // 用户点「保留预订」或关闭确认框：直接返回，不发起任何请求
+  if (!confirmed) return
 
   // 标记该行正在取消：按钮进入 loading，同时阻止重复提交
   cancelingId.value = row.id
@@ -292,28 +295,17 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 <template>
   <section class="reservations">
-    <!-- 页头：标题、业务说明与新建入口 -->
-    <header class="reservations__header">
-      <!-- 左侧纯文案区 -->
-      <div>
-        <!-- 页面标题 -->
-        <h2 class="reservations__title">预订</h2>
-        <!-- 一句话说明本页能做什么，降低使用门槛 -->
-        <p class="reservations__hint">按状态与入住日筛选，新建、编辑或取消预订。</p>
-      </div>
-      <!-- 新建预订按钮：仅具备 reservation:manage 权限时渲染 -->
-      <ElButton v-if="canManage" type="primary" @click="openCreate">新建预订</ElButton>
-    </header>
+    <!-- 页面头：唯一 h1、说明与新建入口 -->
+    <PageHeader title="预订" hint="按状态与入住日筛选，新建、编辑或取消预订。">
+      <template #actions>
+        <ElButton v-if="canManage" type="primary" @click="openCreate">新建预订</ElButton>
+      </template>
+    </PageHeader>
 
     <!-- 筛选栏：状态 + 入住日区间 + 手动刷新 -->
-    <div class="surface-card reservations__filters">
-      <!-- 状态筛选组：label 包裹保证点击文字也能聚焦控件 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">状态</span>
-        <!-- 绑定 status；change 时交给 applyFilters 重置页码并查询，clearable 可恢复「全部」 -->
+    <FilterBar label="预订筛选">
+      <FilterField label="状态">
         <ElSelect v-model="status" placeholder="全部状态" clearable @change="applyFilters">
-          <!-- 状态选项由 RESERVATION_STATUS_LABELS 派生，与后端枚举保持同源 -->
           <ElOption
             v-for="[value, label] in statusOptions"
             :key="value"
@@ -321,13 +313,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
             :value="value"
           />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 入住日起筛选组 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">入住日从</span>
-        <!-- value-format 固定 YYYY-MM-DD，直接作为接口参数，避免时区与格式转换 -->
+      <FilterField label="入住日从">
         <ElDatePicker
           v-model="checkinDateFrom"
           type="date"
@@ -336,13 +324,9 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           placeholder="起始日"
           @change="applyFilters"
         />
-      </label>
+      </FilterField>
 
-      <!-- 入住日止筛选组 -->
-      <label class="filter">
-        <!-- 字段名 -->
-        <span class="filter__label">入住日至</span>
-        <!-- 与起始日成对使用，构成入住日闭区间筛选 -->
+      <FilterField label="入住日至">
         <ElDatePicker
           v-model="checkinDateTo"
           type="date"
@@ -351,141 +335,111 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           placeholder="截止日"
           @change="applyFilters"
         />
-      </label>
+      </FilterField>
 
-      <!-- 手动刷新：筛选条件未变时也可重新拉取（如他人刚改过订单） -->
-      <ElButton type="primary" :loading="loading" @click="load">刷新</ElButton>
-    </div>
+      <template #actions>
+        <ElButton :loading="loading" @click="load">刷新</ElButton>
+      </template>
+    </FilterBar>
 
-    <!-- 列表主体卡片 -->
-    <div class="surface-card reservations__body">
-      <!-- 异步区块：统一处理加载中、加载失败、空数据三态，并暴露重试 -->
-      <AsyncSection
-        :loading="loading"
-        :error="loadError"
-        :empty="isEmpty"
-        empty-text="该筛选条件下没有预订"
-        :on-retry="load"
-      >
-        <!-- 表格外层：窄屏横向滚动，避免列被压缩换行 -->
-        <div class="reservations__table-wrap">
-          <!-- 预订单表格：以 id 作为行键，斑马纹提升可读性，列宽按内容自适应 -->
-          <ElTable :data="items" row-key="id" stripe table-layout="auto">
-            <!-- 联系人：预订人姓名，前台核对与通知的主要依据 -->
-            <ElTableColumn prop="contactName" label="联系人" min-width="110" />
-            <!-- 房型列：接口只返回 roomTypeId，这里用字典翻译成房型名 -->
-            <ElTableColumn label="房型" min-width="140">
-              <!-- 自定义单元格：显示房型名称，字典缺失时退回 id -->
-              <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
-            </ElTableColumn>
-            <!-- 入住日：决定库存占用的起始夜晚 -->
-            <ElTableColumn prop="checkinDate" label="入住日" min-width="110" />
-            <!-- 离店日：与入住日共同决定占用几晚 -->
-            <ElTableColumn prop="checkoutDate" label="离店日" min-width="110" />
-            <!-- 入住人数：用于核对房型可住上限 -->
-            <ElTableColumn prop="guestCount" label="人数" min-width="80" />
-            <!-- 状态列：不同订单状态用不同颜色标签，便于快速扫视 -->
-            <ElTableColumn label="状态" min-width="100">
-              <!-- 自定义单元格：按状态映射标签颜色（已预订/在住/已离店/已取消） -->
-              <template #default="{ row }">
-                <!-- 标签颜色映射：reserved=主色、checked_in=警告色、checked_out=成功色、其余=灰色 -->
-                <ElTag
-                  :type="
-                    row.status === 'reserved'
-                      ? 'primary'
-                      : row.status === 'checked_in'
-                        ? 'warning'
-                        : row.status === 'checked_out'
-                          ? 'success'
-                          : 'info'
-                  "
-                  disable-transitions
-                >
-                  <!-- 状态中文标签，避免直接暴露英文枚举 -->
-                  {{ RESERVATION_STATUS_LABELS[row.status as ReservationStatus] }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 金额参考列：展示房型当前每晚单价，仅供报价参考，不等于订单最终金额 -->
-            <ElTableColumn label="金额参考" min-width="180">
-              <!-- 自定义单元格：房型存在时渲染金额，否则显示占位符 -->
-              <template #default="{ row }">
-                <!-- 房型字典命中时才展示金额 -->
-                <template v-if="roomTypeOf(row.roomTypeId)">
-                  <!-- 金额组件负责分转元与币种符号，后面补「／晚」说明计价单位 -->
-                  <MoneyText
-                    :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
-                    :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
-                  />／晚
-                </template>
-                <!-- 房型缺失时用破折号占位，避免显示 0 元误导报价 -->
-                <span v-else>—</span>
-              </template>
-            </ElTableColumn>
-            <!-- 操作列：详情常驻，编辑与取消仅在「已预订」且有权时出现 -->
-            <ElTableColumn label="操作" min-width="200">
-              <!-- 自定义单元格：行内操作按钮组 -->
-              <template #default="{ row }">
-                <!-- 按钮横向排列，窄屏自动换行 -->
-                <div class="reservations__actions">
-                  <!-- 查看详情：所有角色可用，打开右侧抽屉 -->
-                  <ElButton
-                    size="small"
-                    text
-                    type="primary"
-                    :aria-label="`查看预订详情 ${row.contactName}`"
-                    @click="openDetail(row.id)"
-                  >
-                    详情
-                  </ElButton>
-                  <!-- 编辑：仅「已预订」状态可改，已入住/已取消不允许再改订单 -->
-                  <ElButton
-                    v-if="canManage && row.status === 'reserved'"
-                    size="small"
-                    text
-                    type="primary"
-                    :aria-label="`编辑预订 ${row.contactName}`"
-                    @click="openEdit(row as ReservationSummary)"
-                  >
-                    编辑
-                  </ElButton>
-                  <!-- 取消：同样限「已预订」，加载态跟随 cancelingId 精确到行 -->
-                  <ElButton
-                    v-if="canManage && row.status === 'reserved'"
-                    size="small"
-                    text
-                    type="danger"
-                    :loading="cancelingId === row.id"
-                    :aria-label="`取消预订 ${row.contactName}`"
-                    @click="cancel(row as ReservationSummary)"
-                  >
-                    取消
-                  </ElButton>
-                </div>
-              </template>
-            </ElTableColumn>
-            <!-- 表格内空态：AsyncSection 已判空，这里兜底 el-table 自带的空占位 -->
-            <template #empty>
-              <!-- 空态占位：表体无数据时提示「没有预订」，避免留下一片空白区域 -->
-              <ElEmpty description="没有预订" />
+    <!-- 数据表格卡片：统一异步状态、滚动容器与分页 -->
+    <DataTableCard
+      v-model:page="page"
+      v-model:page-size="pageSize"
+      :loading="loading"
+      :error="loadError"
+      :empty="isEmpty"
+      empty-text="该筛选条件下没有预订"
+      :total="total"
+      :on-retry="load"
+    >
+      <!-- 预订单表格：以 id 作为行键，斑马纹提升可读性，列宽按内容自适应 -->
+      <ElTable :data="items" row-key="id" stripe table-layout="auto">
+        <!-- 联系人：预订人姓名，前台核对与通知的主要依据 -->
+        <ElTableColumn prop="contactName" label="联系人" min-width="110" />
+        <!-- 房型列：接口只返回 roomTypeId，这里用字典翻译成房型名 -->
+        <ElTableColumn label="房型" min-width="140">
+          <!-- 自定义单元格：显示房型名称，字典缺失时退回 id -->
+          <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
+        </ElTableColumn>
+        <!-- 入住日：决定库存占用的起始夜晚 -->
+        <ElTableColumn prop="checkinDate" label="入住日" min-width="110" />
+        <!-- 离店日：与入住日共同决定占用几晚 -->
+        <ElTableColumn prop="checkoutDate" label="离店日" min-width="110" />
+        <!-- 入住人数：用于核对房型可住上限 -->
+        <ElTableColumn prop="guestCount" label="人数" min-width="80" />
+        <!-- 状态列：不同订单状态用不同颜色标签，便于快速扫视 -->
+        <ElTableColumn label="状态" min-width="100">
+          <!-- 自定义单元格：按状态映射标签颜色（已预订/在住/已离店/已取消） -->
+          <template #default="{ row }">
+            <StatusBadge v-bind="reservationStatusBadge(row.status as ReservationStatus)" />
+          </template>
+        </ElTableColumn>
+        <!-- 金额参考列：展示房型当前每晚单价，仅供报价参考，不等于订单最终金额 -->
+        <ElTableColumn label="金额参考" min-width="180">
+          <!-- 自定义单元格：房型存在时渲染金额，否则显示占位符 -->
+          <template #default="{ row }">
+            <!-- 房型字典命中时才展示金额 -->
+            <template v-if="roomTypeOf(row.roomTypeId)">
+              <!-- 金额组件负责分转元与币种符号，后面补「／晚」说明计价单位 -->
+              <MoneyText
+                :amount-cents="roomTypeOf(row.roomTypeId)?.nightlyRateCents ?? 0"
+                :currency="roomTypeOf(row.roomTypeId)?.currency ?? 'CNY'"
+              />／晚
             </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页区：右对齐，支持切页与改每页条数 -->
-        <div class="reservations__pagination">
-          <!-- 分页器：页码与每页条数双向绑定，变化由 watch 触发重新查询 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
-    </div>
+            <!-- 房型缺失时用破折号占位，避免显示 0 元误导报价 -->
+            <span v-else>—</span>
+          </template>
+        </ElTableColumn>
+        <!-- 操作列：详情常驻，编辑与取消仅在「已预订」且有权时出现 -->
+        <ElTableColumn label="操作" min-width="200">
+          <!-- 自定义单元格：行内操作按钮组 -->
+          <template #default="{ row }">
+            <!-- 按钮横向排列，窄屏自动换行 -->
+            <div class="reservations__actions">
+              <!-- 查看详情：所有角色可用，打开右侧抽屉 -->
+              <ElButton
+                size="small"
+                text
+                type="primary"
+                :aria-label="`查看预订详情 ${row.contactName}`"
+                @click="openDetail(row.id)"
+              >
+                详情
+              </ElButton>
+              <!-- 编辑：仅「已预订」状态可改，已入住/已取消不允许再改订单 -->
+              <ElButton
+                v-if="canManage && row.status === 'reserved'"
+                size="small"
+                text
+                type="primary"
+                :aria-label="`编辑预订 ${row.contactName}`"
+                @click="openEdit(row as ReservationSummary)"
+              >
+                编辑
+              </ElButton>
+              <!-- 取消：同样限「已预订」，加载态跟随 cancelingId 精确到行 -->
+              <ElButton
+                v-if="canManage && row.status === 'reserved'"
+                size="small"
+                text
+                type="danger"
+                :loading="cancelingId === row.id"
+                :aria-label="`取消预订 ${row.contactName}`"
+                @click="cancel(row as ReservationSummary)"
+              >
+                取消
+              </ElButton>
+            </div>
+          </template>
+        </ElTableColumn>
+        <!-- 表格内空态：AsyncSection 已判空，这里兜底 el-table 自带的空占位 -->
+        <template #empty>
+          <!-- 空态占位：表体无数据时提示「没有预订」，避免留下一片空白区域 -->
+          <ElEmpty description="没有预订" />
+        </template>
+      </ElTable>
+    </DataTableCard>
 
     <!-- 编辑弹窗：受控 visible + 待编辑记录 + 房型选项；close 关闭，saved 保存后刷新 -->
     <ReservationFormDialog
@@ -512,8 +466,8 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
           <div>
             <!-- 字段名：状态，标明下一行值是订单生命周期中的哪个阶段 -->
             <dt>状态</dt>
-            <!-- 状态值：用中文标签展示，避免把英文枚举直接暴露给前台 -->
-            <dd>{{ RESERVATION_STATUS_LABELS[detail.status] }}</dd>
+            <!-- 状态值：与列表复用同一状态徽标，详情不丢失颜色语义 -->
+            <dd><StatusBadge v-bind="reservationStatusBadge(detail.status)" /></dd>
           </div>
           <!-- 预订联系人：取消确认文案同样使用该字段 -->
           <div>
@@ -625,75 +579,11 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
   gap: var(--space-4);
 }
 
-/* 页头：左文案右按钮，两端对齐；窄屏换行避免按钮挤压标题 */
-.reservations__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-/* 页面标题：跟随全局标题字号，保持 admin 各页一致 */
-.reservations__title {
-  font-size: var(--font-size-title);
-}
-
-/* 标题下方说明文字：弱化颜色与字号，形成次级信息层次 */
-.reservations__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 筛选卡片：横向排列，底部对齐保证各控件基线与按钮齐平 */
-.reservations__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-/* 单个筛选项：标签在上控件在下，最小宽度防止控件被压得过窄 */
-.filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 150px;
-  flex: 1 1 150px;
-}
-
-/* 筛选字段名：弱化样式，与控件视觉区分 */
-.filter__label {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 列表卡片：纵向排布表格与分页 */
-.reservations__body {
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* 表格外层：列多时允许横向滚动，避免内容被压缩到不可读 */
-.reservations__table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
 /* 行内操作按钮组：横向排列并允许换行，适配窄列宽 */
 .reservations__actions {
   display: flex;
   gap: var(--space-1);
   flex-wrap: wrap;
-}
-
-/* 分页容器：右对齐，符合列表页常规布局 */
-.reservations__pagination {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* 详情字段列表：纵向排列各项，清除 dl 默认外边距 */

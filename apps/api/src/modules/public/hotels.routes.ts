@@ -45,14 +45,10 @@ interface PublicHotelRow {
 
 /** 登录页选择项，与 API.md 的公开门店条目一致。 */
 // 公开门店 DTO：enabled 转为真实布尔，前端据此把停用门店标记为不可选或加提示
-export interface PublicHotel {
-  // 门店主键
-  id: string
-  // 门店名称
-  name: string
-  // 是否启用（停用门店仅在 includeDisabled=true 时出现）
-  enabled: boolean
-}
+
+import type { PublicHotel } from '../../../../../contracts/types.ts'
+
+export type { PublicHotel }
 
 /**
  * `includeDisabled` 只接受字符串查询参数：`true` / `1` 视为包含停用门店。

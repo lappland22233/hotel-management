@@ -44,7 +44,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     json: async () => body,
     // text 返回序列化结果
     text: async () => JSON.stringify(body),
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -64,9 +64,9 @@ function textResponse(body: string, status = 200): Response {
     json: async () => {
       // 模拟不是 JSON
       throw new Error('not json')
-    // 结束 json 方法
+      // 结束 json 方法
     },
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -81,17 +81,17 @@ function stubFetch(exportResponse: () => Response): ReturnType<typeof vi.fn> {
     if (url.includes('/admin/room-types/export')) {
       // 返回用例给的导出响应
       return exportResponse()
-    // 结束 if
+      // 结束 if
     }
     // 其他请求（列表）返回空分页
     return jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 })
-  // 结束桩函数
+    // 结束桩函数
   })
   // 替换全局 fetch
   vi.stubGlobal('fetch', mock)
   // 返回桩函数供断言
   return mock
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 // URL 在 jsdom 里可能没有对象 URL 相关方法，这里做类型扩展
@@ -100,7 +100,7 @@ interface UrlWithObjectUrl {
   createObjectURL?: (blob: Blob) => string
   // revokeObjectURL：释放临时地址
   revokeObjectURL?: (url: string) => void
-// 结束类型声明
+  // 结束类型声明
 }
 
 // 把 URL 断言成可扩展类型，便于挂上被 spy 的方法
@@ -136,7 +136,7 @@ beforeEach(() => {
     tagName: string,
     // 参数：创建选项
     options?: ElementCreationOptions,
-  // 结束参数
+    // 结束参数
   ) => {
     // 先创建真实元素
     const element = realCreateElement(tagName, options)
@@ -147,13 +147,13 @@ beforeEach(() => {
       // jsdom 不实现真实下载，点掉即可
       // 把 click 替换成 mock，避免导航到 blob 地址
       ;(element as HTMLAnchorElement).click = vi.fn()
-    // 结束 if
+      // 结束 if
     }
     // 返回元素给调用方
     return element
-  // 类型断言回原生签名
+    // 类型断言回原生签名
   }) as typeof document.createElement)
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后还原环境
@@ -168,7 +168,7 @@ afterEach(() => {
   delete urlApi.revokeObjectURL
   // 重置会话
   resetSession()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：房型导出 CSV
@@ -193,10 +193,11 @@ describe('RoomTypesView 导出 CSV', () => {
     await flushPromises()
 
     // 在请求记录里找导出请求
-    const exportCall = fetchMock.mock.calls.find((call) =>
-      // 按路径匹配导出接口
-      String(call[0]).includes('/admin/room-types/export'),
-    // 结束查找
+    const exportCall = fetchMock.mock.calls.find(
+      (call) =>
+        // 按路径匹配导出接口
+        String(call[0]).includes('/admin/room-types/export'),
+      // 结束查找
     )
     // 断言：确实请求了导出接口
     expect(exportCall).toBeDefined()
@@ -216,7 +217,7 @@ describe('RoomTypesView 导出 CSV', () => {
     expect(anchor?.download).toBe(`房型-${hotelToday()}.csv`)
     // 断言：下载后释放了对象 URL，避免内存泄漏
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:hotel-csv')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：导出失败时不触发下载
@@ -244,7 +245,7 @@ describe('RoomTypesView 导出 CSV', () => {
     expect(createObjectURL).not.toHaveBeenCalled()
     // 断言：也没有创建 a 元素，页面上不应出现幽灵下载
     expect(anchor).toBeNull()
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

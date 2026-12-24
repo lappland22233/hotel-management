@@ -136,9 +136,8 @@ const renderedCurrency = computed(() =>
   white-space: nowrap;
 }
 
-/* 警示型标注（缺汇率）：用状态色提醒需要处理配置问题 */
+/* 警示型标注（缺汇率）：使用通用 warning 反馈色，不借用业务状态色 */
 .money-text__note--warn {
-  /* 复用主题中的「清洁中」状态色作为警示色，保持全站状态色一致 */
-  color: var(--color-status-cleaning);
+  color: var(--color-warning);
 }
 </style>

@@ -110,7 +110,7 @@ async function clickLogout(wrapper: ReturnType<typeof mount>): Promise<void> {
   await button!.trigger('click')
   // 等待 logout Promise 与后续提示、跳转完成
   await flushPromises()
-// 结束 clickLogout
+  // 结束 clickLogout
 }
 
 // 每个用例前重置 mock 调用记录，避免用例之间相互干扰
@@ -119,7 +119,7 @@ beforeEach(() => {
   logout.mockReset()
   // 清空 replace 的调用记录
   mocks.replace.mockClear()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后还原 spy 与 mock 实现
@@ -128,7 +128,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   // 清空 mock 调用记录但不还原实现，保持模块 mock 生效
   vi.clearAllMocks()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：退出登录的提示与跳转

@@ -104,6 +104,8 @@ const LEGACY_MIGRATIONS = [
 const CHECKED_IN_DATE_MIGRATION = '007_checked_in_date.sql'
 // 008：按门店时区重算的实际入住日修正迁移（声明 data-fix 指令）
 const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
+// 009：限流计数持久化表，升级一路跑到最新时同样会执行
+const RATE_LIMIT_MIGRATION = '009_rate_limits.sql'
 // 统一的迁移应用时间戳：固定值让断言可重复，不随运行时刻变化
 const STAMP = '2025-12-01T00:00:00.000Z'
 
@@ -118,12 +120,42 @@ const ROOM_PLANNED = 'ny-201'
 /** 房间 2：计划 [12-12, 12-14)，提前入住 —— 12-10 就住进来了（缺陷的关键形态）。 */
 // 房间 202：计划 [12-12, 12-14)，但 12-10 就提前住进来（缺陷的关键形态）
 const ROOM_EARLY = 'ny-202'
-// 入住时刻：UTC 12-11 03:30（纽约当地仍是 12-10 22:30）
-const CHECKED_IN_AT = '2026-12-11T03:30:00.000Z'
-// 按门店时区（纽约）换算出的实际入住日：12-10（正确口径）
-const LOCAL_CHECK_IN_DATE = '2026-12-10'
-// 按 UTC 切片得到的日期：12-11（旧口径，即缺陷产物）
-const UTC_CHECK_IN_DATE = '2026-12-11'
+/**
+ * 取纽约门店「今天」的日期（YYYY-MM-DD）。
+ * 原用例把场景写死在 2026-12-10/11；一旦系统日期晚于后续对照日期，
+ * 逾期未退会按 today+1 继续占用，导致「12-15 可售」的对照断言过期。
+ * 改为以门店时区的今天为基准动态构造，场景语义（当地 22:30 入住 → UTC 次日 03:30）保持不变。
+ */
+function todayInNewYork(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+  const day = parts.find((part) => part.type === 'day')?.value
+  if (!year || !month || !day) {
+    throw new Error('无法计算纽约门店今天')
+  }
+  return `${year}-${month}-${day}`
+}
+
+/** 日历日加减（UTC 零点锚定，避免本地时区/夏令时漂移）。 */
+function addTestDays(date: string, days: number): string {
+  const midnight = Date.parse(`${date}T00:00:00Z`)
+  return new Date(midnight + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+// 基准日 D：纽约门店的今天（断言中的 12-10 / 12-11 示例均以它为基准动态换算）
+const LOCAL_CHECK_IN_DATE = todayInNewYork()
+// 按 UTC 切片得到的次日日期（旧口径产物，也是检查入住时间戳的 UTC 日期）
+const UTC_CHECK_IN_DATE = addTestDays(LOCAL_CHECK_IN_DATE, 1)
+// 入住时刻：UTC 次日 03:30（纽约当地仍是 D 日 22:30 左右，正好跨日）
+const CHECKED_IN_AT = `${UTC_CHECK_IN_DATE}T03:30:00.000Z`
 
 // 统一错误响应体形状
 interface ErrorBody {
@@ -268,7 +300,7 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 计划入住日 12-10（等于纽约当地的实际入住日）
         LOCAL_CHECK_IN_DATE,
         // 计划离店日 12-12
-        '2026-12-12',
+        addTestDays(LOCAL_CHECK_IN_DATE, 2),
         // 联系人
         '当天入住老客',
         // 状态：已入住
@@ -293,9 +325,9 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 房间：202
         ROOM_EARLY,
         // 计划入住日 12-12（与实际入住日 12-10 相差两天，正是缺陷形态）
-        '2026-12-12',
+        addTestDays(LOCAL_CHECK_IN_DATE, 2),
         // 计划离店日 12-14
-        '2026-12-14',
+        addTestDays(LOCAL_CHECK_IN_DATE, 4),
         // 联系人
         '提前入住老客',
         // 状态：已入住
@@ -320,9 +352,9 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 房间：NULL（未分房）
         null,
         // 入住日 12-20
-        '2026-12-20',
+        addTestDays(LOCAL_CHECK_IN_DATE, 10),
         // 离店日 12-21
-        '2026-12-21',
+        addTestDays(LOCAL_CHECK_IN_DATE, 11),
         // 联系人
         '待入住老客',
         // 状态：待入住
@@ -353,9 +385,13 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
     ])
     // 执行迁移，并记录本次实际执行了哪些迁移文件
     executed = runMigrations()
+    // 迁移是同步重活，让出一次事件循环，避免 Windows 下 node --test stdout 消息错乱
+    await yieldToLoop()
     // 种子数据只为了拿到一个可登录的 ops_admin（演示预订因已有预订而跳过）
     // 灌入种子数据（演示预订会因已存在预订而被跳过，不影响老库数据）
     seedDemoData()
+    // 种子里的 scrypt 哈希同样是同步重活，写入后再次让出事件循环
+    await yieldToLoop()
     // 启动真实 HTTP 服务
     const server = await startServer(createApp())
     // 记录关闭函数
@@ -386,12 +422,12 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
     // 动态导入被测函数 localDateInTimeZone
     const { localDateInTimeZone } = await import('../src/db/data-fixes.ts')
     // 断言在纽约时区下该时刻属于 12-10（当地 22:30）
-    assert.equal(localDateInTimeZone(CHECKED_IN_AT, 'America/New_York'), '2026-12-10')
+    assert.equal(localDateInTimeZone(CHECKED_IN_AT, 'America/New_York'), LOCAL_CHECK_IN_DATE)
     // 断言在上海时区下同一时刻属于 12-11（当地 11:30），证明换算按时区生效
-    assert.equal(localDateInTimeZone(CHECKED_IN_AT, 'Asia/Shanghai'), '2026-12-11')
+    assert.equal(localDateInTimeZone(CHECKED_IN_AT, 'Asia/Shanghai'), UTC_CHECK_IN_DATE)
     // UTC 日期（旧口径 substr）与纽约当地日期正好差一天，这正是缺陷来源
     // 断言旧口径（substr 取 UTC 日期）得到 12-11，与纽约当地日期差一天 —— 这正是缺陷来源
-    assert.equal(CHECKED_IN_AT.slice(0, 10), '2026-12-11')
+    assert.equal(CHECKED_IN_AT.slice(0, 10), UTC_CHECK_IN_DATE)
     // 无法解析的时间戳返回 null，由调用方决定跳过
     // 断言无法解析的时间戳返回 null：由调用方决定跳过，避免写入脏值
     assert.equal(localDateInTimeZone('not-a-timestamp', 'America/New_York'), null)
@@ -417,7 +453,7 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
   // 用例 3（核心）：老库升级后按门店时区回填，12-10 当晚仍被占用，12-11 下单 409，看板显示 occupied
   test('老库升级：按门店时区回填 → 12-10 当晚仍占用，12-11 下单 409，看板 occupied', async () => {
     // 断言只执行了 007 与 008：001~006 已在记录里，不应被重复执行
-    assert.deepEqual(executed, [CHECKED_IN_DATE_MIGRATION, DATA_FIX_MIGRATION])
+    assert.deepEqual(executed, [CHECKED_IN_DATE_MIGRATION, DATA_FIX_MIGRATION, RATE_LIMIT_MIGRATION])
 
     // 动态导入数据库模块，直接读迁移写入后的值
     const { getDb } = await import('../src/db/index.ts')
@@ -491,9 +527,9 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 房型
         roomTypeId: ROOM_TYPE_ID,
         // 入住日 12-11
-        checkinDate: '2026-12-11',
+        checkinDate: UTC_CHECK_IN_DATE,
         // 离店日 12-12
-        checkoutDate: '2026-12-12',
+        checkoutDate: addTestDays(LOCAL_CHECK_IN_DATE, 2),
         // 1 位住客
         guestCount: 1,
         // 联系人
@@ -521,7 +557,7 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 入住日 12-10（被旧口径错误释放的那一晚）
         checkinDate: LOCAL_CHECK_IN_DATE,
         // 离店日 12-11
-        checkoutDate: '2026-12-11',
+        checkoutDate: UTC_CHECK_IN_DATE,
         // 1 位住客
         guestCount: 1,
         // 联系人
@@ -547,9 +583,9 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
         // 房型
         roomTypeId: ROOM_TYPE_ID,
         // 入住日 12-15
-        checkinDate: '2026-12-15',
+        checkinDate: addTestDays(LOCAL_CHECK_IN_DATE, 5),
         // 离店日 12-16
-        checkoutDate: '2026-12-16',
+        checkoutDate: addTestDays(LOCAL_CHECK_IN_DATE, 6),
         // 1 位住客
         guestCount: 1,
         // 联系人
@@ -568,7 +604,7 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
     // 再读 12-15 的房态看板，确认房间显示可用
     const laterBoard = await ops.request<{ items: RoomStatusItem[] }>('GET', '/admin/room-status', {
       // 查询串：日期 12-15 + 门店 + 分页
-      query: `date=2026-12-15&hotelId=${HOTEL_ID}&pageSize=100`,
+      query: `date=${addTestDays(LOCAL_CHECK_IN_DATE, 5)}&hotelId=${HOTEL_ID}&pageSize=100`,
     })
     // 逐个房间检查状态
     for (const item of laterBoard.body.items) {
@@ -726,7 +762,7 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
       insert.run('bad-timestamp', 'hotel-bad-zone', 'not-a-timestamp', '2026-01-01')
       // 已有错误值（旧口径写成的 12-10）：与换算结果不同则纠正，说明不是「只补 NULL」
       // 场景 F：已有值与换算结果不同 -> 应被纠正（说明不是「只补 NULL」）
-      insert.run('stale-value', 'hotel-bad-zone', CHECKED_IN_AT, '2026-12-10')
+      insert.run('stale-value', 'hotel-bad-zone', CHECKED_IN_AT, LOCAL_CHECK_IN_DATE)
 
       // 执行回填，返回被 UPDATE 的行数
       const updated = backfillCheckedInDates(db)
@@ -748,13 +784,13 @@ describe('迁移 008：按门店时区回填实际入住日', () => {
       // 场景 B：长度不足的脏值不参与修正 -> 保持 NULL
       assert.equal(read('too-short'), null, '长度不足的脏值不参与修正')
       // 场景 C：时区非法时回落全局时区，换算结果 12-11（上海时区）
-      assert.equal(read('bad-zone'), '2026-12-11', '时区非法时回落全局时区，仍然换算成功')
+      assert.equal(read('bad-zone'), UTC_CHECK_IN_DATE, '时区非法时回落全局时区，仍然换算成功')
       // 场景 D：门店缺失时同样回落全局时区
-      assert.equal(read('missing-hotel'), '2026-12-11', '门店缺失时同样回落全局时区')
+      assert.equal(read('missing-hotel'), UTC_CHECK_IN_DATE, '门店缺失时同样回落全局时区')
       // 场景 E：无法解析的时间戳必须跳过，保留原值 2026-01-01
       assert.equal(read('bad-timestamp'), '2026-01-01', '无法解析的时间戳要跳过，不能写坏数据')
       // 场景 F：已有错误值被纠正为正确值，证明修正不止补 NULL
-      assert.equal(read('stale-value'), '2026-12-11', '已有值与换算结果不同则被纠正（不止补 NULL）')
+      assert.equal(read('stale-value'), UTC_CHECK_IN_DATE, '已有值与换算结果不同则被纠正（不止补 NULL）')
       // 断言只有 C/D/F 三行进入 UPDATE：其余行都被正确跳过
       assert.equal(updated, 3, '只有 bad-zone / missing-hotel / stale-value 三行进入 UPDATE')
 

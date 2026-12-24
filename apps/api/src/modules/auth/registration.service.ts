@@ -38,16 +38,10 @@ import type { StaffRole } from '../shared/roles.ts'
  */
 
 // 注册入参：与路由层 registerSchema 解析结果同形（不含 role / hotelId）
-export interface RegisterInput {
-  // 邀请码（凭证，决定角色与门店）
-  inviteCode: string
-  // 期望的登录账号（门店内唯一）
-  username: string
-  // 明文密码（此处即时哈希，不落明文）
-  password: string
-  // 显示姓名
-  displayName: string
-}
+
+import type { RegisterInput } from '../../../../../contracts/types.ts'
+
+export type { RegisterInput }
 
 // 邀请码查询行：校验存在性/一次性/时效，并取出角色与门店
 interface InviteLookupRow {

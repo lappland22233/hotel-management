@@ -1,32 +1,16 @@
 /**
- * 图表与状态标签共用的主题色映射。
- *
- * 颜色一律引用 `styles/theme.css` 中的主题变量（房态五色已定义），
- * 组件里不写死色值，换主题时图表与标签会一起变。
+ * 图表色映射：使用状态 tone 的 solid token（与徽标共用语义、不同对比度用途）。
+ * 颜色原始值在 styles/tokens.css，组件不写死色值。
  */
-
-/*
- * 模块补充说明（admin/components/charts/theme-colors.ts）：
- * 1. ROOM_STATUS_COLORS 提供「房态 → CSS 变量」映射，供 ECharts 与状态标签共用同一套配色；
- * 2. ROOM_STATUS_ORDER 固定房态的展示顺序，使环形图、图例、表格的排列一致；
- * 3. 使用 CSS 变量而非具体色值，是为了让深浅主题切换、品牌色调整时图表自动跟随。
- */
-// 引入房态枚举类型，确保映射表覆盖所有房态且键名受类型约束（漏项会直接编译报错）
 import type { RoomStatus } from '../../api/types'
 
-/** 房态五色：可用绿、已预订蓝、入住中紫、待清洁橙、维修中红 */
-// Record<RoomStatus, string> 保证五种房态一一对应，新增房态时此处必须补齐
+/** 房态五色：与共享状态 tone 一一对应 */
 export const ROOM_STATUS_COLORS: Record<RoomStatus, string> = {
-  // 可用：绿色，表示可直接售卖
-  available: 'var(--color-status-available)',
-  // 已预订：蓝色，表示已被订单占用但尚未入住
-  reserved: 'var(--color-status-reserved)',
-  // 入住中：紫色，表示客人正在住
-  occupied: 'var(--color-status-occupied)',
-  // 待清洁：橙色，表示需要客房部处理
-  needs_cleaning: 'var(--color-status-cleaning)',
-  // 维修中：红色，表示暂不可售卖
-  maintenance: 'var(--color-status-maintenance)',
+  available: 'var(--tone-positive-solid)',
+  reserved: 'var(--tone-info-solid)',
+  occupied: 'var(--tone-active-solid)',
+  needs_cleaning: 'var(--tone-attention-solid)',
+  maintenance: 'var(--tone-critical-solid)',
 }
 
 /**

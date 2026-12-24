@@ -138,10 +138,10 @@ const totalText = computed(() => {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-  box-shadow: 0 8px 24px rgb(36 25 30 / 5%);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-sm);
   transition:
     transform 0.18s ease,
     box-shadow 0.18s ease,
@@ -150,8 +150,8 @@ const totalText = computed(() => {
 
 /* 卡片悬停：轻微上浮 + 加深阴影与描边，提示整卡可交互 */
 .room-card:hover {
-  border-color: var(--portal-line-strong);
-  box-shadow: 0 16px 36px rgb(36 25 30 / 12%);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
 
@@ -160,7 +160,7 @@ const totalText = computed(() => {
   position: relative;
   display: block;
   overflow: hidden;
-  background-color: #efe1c9;
+  background-color: var(--color-surface-subtle);
 }
 
 /* 封面图：固定 16/10 比例 + cover 裁切，保证所有卡片图片区域高度一致 */
@@ -183,11 +183,16 @@ const totalText = computed(() => {
   justify-content: center;
   width: 100%;
   aspect-ratio: 16 / 10;
-  font-family: var(--portal-serif);
+  font-family: var(--font-family-display);
   font-size: var(--font-size-body-sm);
-  color: var(--portal-muted);
+  color: var(--color-text-muted);
   background:
-    repeating-linear-gradient(45deg, rgb(205 181 147 / 18%) 0 12px, transparent 12px 24px), #f3e7d4;
+    repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--color-border-strong) 18%, transparent) 0 12px,
+      transparent 12px 24px
+    ),
+    var(--color-surface-subtle);
 }
 
 /* 状态角标基础样式：绝对定位在图片左上角，胶囊形 + 阴影保证在任意图片上都清晰 */
@@ -196,26 +201,26 @@ const totalText = computed(() => {
   top: var(--space-3);
   left: var(--space-3);
   padding: 3px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 600;
   letter-spacing: 0.06em;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid transparent;
-  box-shadow: 0 4px 12px rgb(36 25 30 / 15%);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 可售角标：浅绿底 + 深绿字，传达「可以预订」的正向信号 */
 .room-card__status.is-available {
-  color: #1f4a35;
-  background-color: #edf5ef;
-  border-color: #b9d3c2;
+  color: var(--tone-positive-fg);
+  background-color: var(--tone-positive-bg);
+  border-color: var(--tone-positive-border);
 }
 
 /* 无房角标：浅红底 + 酒红字，传达「已满房」的负向信号但不刺眼 */
 .room-card__status.is-soldout {
-  color: #7c3a32;
-  background-color: #fbeeeb;
-  border-color: #e2bdb5;
+  color: var(--tone-neutral-fg);
+  background-color: var(--tone-neutral-bg);
+  border-color: var(--tone-neutral-border);
 }
 
 /* 正文区：flex:1 撑满剩余高度，使不同文字量的卡片底部按钮仍能对齐 */
@@ -229,8 +234,8 @@ const totalText = computed(() => {
 
 /* 房型标题：衬线字体 + 700 字重，作为卡片的内容主标题 */
 .room-card__title {
-  font-family: var(--portal-serif);
-  font-size: 20px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: 0.02em;
@@ -238,13 +243,13 @@ const totalText = computed(() => {
 
 /* 标题链接：继承深棕主色并去掉下划线，避免标题出现装饰线 */
 .room-card__title a {
-  color: var(--portal-ink);
+  color: var(--color-text);
   text-decoration: none;
 }
 
 /* 标题链接悬停：转为墨绿，给出可点击反馈 */
 .room-card__title a:hover {
-  color: var(--portal-green);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
@@ -252,9 +257,9 @@ const totalText = computed(() => {
 .room-card__summary {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-size-meta);
   line-height: 1.75;
-  color: var(--portal-muted);
+  color: var(--color-text-muted);
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
 }
@@ -266,22 +271,22 @@ const totalText = computed(() => {
   gap: var(--space-2);
   padding: var(--space-3);
   margin: 0;
-  background-color: #f8f0e2;
-  border-radius: var(--portal-radius-sm);
+  background-color: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
 }
 
 /* 参数字段名：金色小字 + 字间距，作为弱化的标签 */
 .room-card__fact dt {
-  font-size: 11px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.1em;
 }
 
 /* 参数字段值：深棕正文色，与标签形成明确的主次对比 */
 .room-card__fact dd {
   margin: 2px 0 0;
-  font-size: 13px;
-  color: var(--portal-ink);
+  font-size: var(--font-size-meta);
+  color: var(--color-text);
 }
 
 /* 设施标签列表：横向换行排列，去掉列表默认样式 */
@@ -297,18 +302,18 @@ const totalText = computed(() => {
 /* 单个设施标签：胶囊形徽标，浅底细边，信息密度高又不抢价格焦点 */
 .room-card__amenities li {
   padding: 2px 9px;
-  font-size: 12px;
-  color: var(--portal-ink-soft);
-  background-color: #f5eddf;
-  border: 1px solid var(--portal-line);
-  border-radius: 999px;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
 }
 
 /* 价格区：margin-top:auto 把它推到卡片底部，虚线分隔与上文信息切开 */
 .room-card__price {
   padding-top: var(--space-3);
   margin-top: auto;
-  border-top: 1px dashed var(--portal-line);
+  border-top: 1px dashed var(--color-border);
 }
 
 /* 主价格行：金额与单位按基线对齐，避免大小字错位 */
@@ -320,24 +325,24 @@ const totalText = computed(() => {
 
 /* 金额数字：衬线大字号，作为卡片最强的视觉焦点 */
 .room-card__price-amount {
-  font-family: var(--portal-serif);
-  font-size: 26px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display-sm);
   font-weight: 700;
   line-height: 1.1;
-  color: var(--portal-ink);
+  color: var(--color-text);
 }
 
 /* 价格单位说明：小字弱化，避免与金额抢注意力 */
 .room-card__price-unit {
-  font-size: 12px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
 }
 
 /* 参考总价说明：更小的辅助文字，补充日期与晚数信息 */
 .room-card__price-note {
   margin-top: var(--space-1);
-  font-size: 12px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
 }
 
 /* 操作区容器：目前只有一个链接按钮，用 flex 便于后续扩展成多按钮 */
@@ -354,13 +359,13 @@ const totalText = computed(() => {
   width: 100%;
   min-height: 42px;
   padding: 0 var(--space-4);
-  font-size: 14px;
+  font-size: var(--font-size-body-sm);
   font-weight: 600;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.04em;
   background-color: transparent;
-  border: 1px solid var(--portal-line-strong);
-  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
   text-decoration: none;
   transition:
     background-color 0.15s ease,
@@ -370,9 +375,9 @@ const totalText = computed(() => {
 
 /* 详情按钮悬停：反转为墨绿实底浅字，明确指向「进入下一步」 */
 .room-card__link:hover {
-  color: #fbf3e4;
-  background-color: var(--portal-green);
-  border-color: var(--portal-green);
+  color: var(--color-on-inverse);
+  background-color: var(--color-brand);
+  border-color: var(--color-brand);
   text-decoration: none;
 }
 </style>

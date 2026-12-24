@@ -1,0 +1,110 @@
+/**
+ * Element Plus 的全局结构约束与场景级控件规则。
+ * 颜色映射在 tokens.css；本文件只处理尺寸、可读性、溢出与场景统一。
+ * 不允许覆盖单个页面才需要的组件内部样式，页面差异应通过 props/共享组件表达。
+ */
+
+/* 弹窗、消息框与抽屉不超过视口；具体组件仍应通过 FormDialog 使用设计宽度 */
+.el-dialog {
+  max-width: calc(100vw - var(--space-8));
+}
+
+.el-message-box {
+  max-width: calc(100vw - var(--space-8));
+}
+
+.el-drawer {
+  max-width: 100vw;
+}
+
+/* 表格横向滚动由 DataTableCard 提供容器；表格自身不制造页面级溢出 */
+.el-table {
+  width: 100%;
+}
+
+.el-pagination {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+/* 公共侧表单控件统一触控高度与圆角；后台保持 Element 默认密度 */
+:root[data-surface='public'] .el-input__wrapper,
+:root[data-surface='public'] .el-select__wrapper,
+:root[data-surface='public'] .el-textarea__inner {
+  min-height: 44px;
+  border-radius: var(--radius-control);
+}
+
+:root[data-surface='public'] .el-button {
+  min-height: 40px;
+  border-radius: var(--radius-control);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-surface='public'] .el-button--large {
+  min-height: 48px;
+}
+
+/* 表单标签与错误统一：错误进入文档流，避免长中文提示与下一字段重叠 */
+.el-form-item__label {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+/* 共享表单纵向布局：认证表单与弹窗共用，替代各组件重复的 scoped 规则 */
+.ui-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ui-form .el-form-item {
+  display: block;
+  margin-bottom: 0;
+}
+
+.ui-form .el-form-item__label {
+  height: auto;
+  margin-bottom: var(--space-2);
+  line-height: 1.5;
+}
+
+.ui-form .el-button[type='submit'],
+.ui-form .ui-form__submit {
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--space-2);
+}
+
+/* 非筛选态下 Select 的隐藏输入框不参与布局，避免窄容器内隐式溢出 */
+.el-select__input-wrapper.is-hidden .el-select__input {
+  width: 1px;
+  min-width: 0;
+}
+
+/* 筛选字段内控件撑满可用宽度；窄屏由 FilterBar 改为纵向 */
+.ui-filter-field .el-select,
+.ui-filter-field .el-date-editor,
+.ui-filter-field .el-input {
+  width: 100%;
+}
+
+.ui-form .el-form-item__error,
+:root[data-surface='public'] .el-form-item__error {
+  position: static;
+  width: 100%;
+  padding-top: var(--space-1);
+  line-height: 1.5;
+}
+
+/* 公共侧主按钮使用品牌深绿 + 米白文字，hover 用加深 token */
+:root[data-surface='public'] .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-text-color: var(--color-on-brand);
+  --el-button-bg-color: var(--color-brand);
+  --el-button-border-color: var(--color-brand);
+  --el-button-hover-text-color: var(--color-on-brand);
+  --el-button-hover-bg-color: var(--color-brand-hover);
+  --el-button-hover-border-color: var(--color-brand-hover);
+  --el-button-active-bg-color: var(--color-brand-hover);
+  --el-button-active-border-color: var(--color-brand-hover);
+}

@@ -25,7 +25,7 @@ export const authRoutes: RouteRecordRaw[] = [
     // 懒加载登录视图
     component: () => import('./views/LoginView.vue'),
     // 页面标题（浏览器标题拼装为「员工登录 · 酒店管理系统」）
-    meta: { title: '员工登录' },
+    meta: { title: '员工登录', surface: 'public' },
   },
   // 员工注册页：需持有效邀请码才能完成注册
   {
@@ -36,7 +36,7 @@ export const authRoutes: RouteRecordRaw[] = [
     // 懒加载注册视图
     component: () => import('./views/RegisterView.vue'),
     // 页面标题
-    meta: { title: '注册员工账号' },
+    meta: { title: '注册员工账号', surface: 'public' },
   },
   // 找回密码（提交申请）
   {
@@ -47,7 +47,7 @@ export const authRoutes: RouteRecordRaw[] = [
     // 懒加载找回密码视图
     component: () => import('./views/ForgotPasswordView.vue'),
     // 页面标题
-    meta: { title: '找回密码' },
+    meta: { title: '找回密码', surface: 'public' },
   },
   // 重置密码（用令牌设置新密码）
   {
@@ -58,7 +58,7 @@ export const authRoutes: RouteRecordRaw[] = [
     // 懒加载重置密码视图
     component: () => import('./views/ResetPasswordView.vue'),
     // 页面标题
-    meta: { title: '重置密码' },
+    meta: { title: '重置密码', surface: 'public' },
   },
   // 无权限页：守卫判定「已登录但角色/权限不足」时重定向到此
   {
@@ -68,7 +68,7 @@ export const authRoutes: RouteRecordRaw[] = [
     name: 'forbidden',
     // 懒加载无权限视图
     component: () => import('./views/ForbiddenView.vue'),
-    // 页面标题：明确告知用户没有访问权限
-    meta: { title: '无访问权限' },
+    // 页面标题：明确告知用户没有访问权限；403 属于后台访问结果
+    meta: { title: '无访问权限', surface: 'admin' },
   },
 ]

@@ -15,7 +15,7 @@
 // 引入 vitest 原语与 vi（mock 路由、打桩 fetch）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // 引入 flushPromises 与 mount
-import { flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
 // 引入 VueWrapper 类型用于辅助函数签名
 import type { VueWrapper } from '@vue/test-utils'
 // 引入 Element Plus 插件
@@ -40,7 +40,7 @@ vi.mock('vue-router', () => ({
 }))
 
 // 挂载共享配置：注册 Element Plus
-const global = { plugins: [ElementPlus] }
+const global = { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
 
 // 注册成功返回的会话响应体
 const SESSION_BODY = {
@@ -56,11 +56,11 @@ const SESSION_BODY = {
     role: 'front_desk',
     // 所属门店 h1
     hotelId: 'h1',
-  // 结束用户信息
+    // 结束用户信息
   },
   // CSRF 令牌，注册即登录后直接可用
   csrfToken: 'csrf-new',
-// 结束响应体
+  // 结束响应体
 }
 
 // 构造 JSON 响应
@@ -75,7 +75,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回预设 body
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -87,9 +87,9 @@ async function fill(
   values: Partial<
     // 值类型为字符串
     Record<'inviteCode' | 'username' | 'displayName' | 'password' | 'confirm', string>
-  // 结束类型参数
+    // 结束类型参数
   >,
-// 开始函数体
+  // 开始函数体
 ): Promise<void> {
   // 字段名到 placeholder 的映射表
   const placeholders: Record<string, string> = {
@@ -103,7 +103,7 @@ async function fill(
     password: '请输入密码',
     // 确认密码输入框
     confirm: '请再次输入密码',
-  // 结束映射表
+    // 结束映射表
   }
   // 遍历待填字段
   for (const [key, value] of Object.entries(values)) {
@@ -113,9 +113,9 @@ async function fill(
     expect(input.exists(), `未找到输入框：${key}`).toBe(true)
     // 写入值，触发 v-model 更新
     await input.setValue(value as string)
-  // 结束循环
+    // 结束循环
   }
-// 结束 fill
+  // 结束 fill
 }
 
 /**
@@ -132,7 +132,7 @@ async function submit(wrapper: VueWrapper): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150))
   // 最后冲洗，确保提示已上屏
   await flushPromises()
-// 结束 submit
+  // 结束 submit
 }
 
 // 每个用例前重置路由 mock 与会话
@@ -141,7 +141,7 @@ beforeEach(() => {
   mocks.replace.mockClear()
   // 重置会话（状态回到 unknown、令牌清空）
   resetSession()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩与会话
@@ -150,7 +150,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   // 重置会话，避免登录态泄漏到其他测试文件
   resetSession()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：注册页的校验、凭据安全与注册即登录
@@ -200,7 +200,7 @@ describe('RegisterView', () => {
       password: 'secret1',
       // 确认密码故意写成 secret2
       confirm: 'secret2',
-    // 结束表单数据
+      // 结束表单数据
     })
     // 提交
     await submit(wrapper)
@@ -231,7 +231,7 @@ describe('RegisterView', () => {
       password: '0721',
       // 确认密码一致
       confirm: '0721',
-    // 结束表单数据
+      // 结束表单数据
     })
     // 提交
     await submit(wrapper)
@@ -241,7 +241,7 @@ describe('RegisterView', () => {
     expect(wrapper.get<HTMLInputElement>('input[autocomplete="one-time-code"]').element.value).toBe(
       // 用户无需重新申请邀请码即可换一个更强的密码
       'INV-1',
-    // 结束断言
+      // 结束断言
     )
     // 断言：没有发出请求，弱口令在客户端就被拒绝
     expect(request).not.toHaveBeenCalled()
@@ -274,7 +274,7 @@ describe('RegisterView', () => {
       password: 'secret',
       // 确认密码与之一致
       confirm: 'secret',
-    // 结束表单数据
+      // 结束表单数据
     })
     // 提交
     await submit(wrapper)
@@ -297,7 +297,7 @@ describe('RegisterView', () => {
       displayName: '王新人',
       // 密码
       password: 'secret',
-    // 结束请求体断言
+      // 结束请求体断言
     })
 
     // 与登录共用同一套落地逻辑：内存会话被写入
@@ -314,24 +314,25 @@ describe('RegisterView', () => {
   // 用例：服务端 fieldErrors 回填到邀请码，并保留已填内容
   it('服务端 fieldErrors 回填到邀请码并保留已填内容', async () => {
     // 桩函数返回 400 校验错误
-    const fetchMock = vi.fn(async () =>
-      // 构造错误体
-      jsonResponse(
-        // 错误码：校验失败
-        {
-          // 总体提示
-          code: 'VALIDATION_ERROR',
-          // 字段级错误：邀请码无效或已过期
-          message: '请检查填写内容',
-          // 结束错误体
-          fieldErrors: { inviteCode: '邀请码无效或已过期' },
-        // 结束 jsonResponse 参数
-        },
-        // HTTP 400
-        400,
-      // 结束 jsonResponse 调用
-      ),
-    // 结束桩函数
+    const fetchMock = vi.fn(
+      async () =>
+        // 构造错误体
+        jsonResponse(
+          // 错误码：校验失败
+          {
+            // 总体提示
+            code: 'VALIDATION_ERROR',
+            // 字段级错误：邀请码无效或已过期
+            message: '请检查填写内容',
+            // 结束错误体
+            fieldErrors: { inviteCode: '邀请码无效或已过期' },
+            // 结束 jsonResponse 参数
+          },
+          // HTTP 400
+          400,
+          // 结束 jsonResponse 调用
+        ),
+      // 结束桩函数
     )
     // 安装桩函数
     vi.stubGlobal('fetch', fetchMock)
@@ -352,7 +353,7 @@ describe('RegisterView', () => {
       password: 'secret',
       // 确认密码
       confirm: 'secret',
-    // 结束表单数据
+      // 结束表单数据
     })
     // 提交
     await submit(wrapper)
@@ -376,9 +377,11 @@ describe('RegisterView', () => {
     // 等待挂载期异步完成
     await flushPromises()
 
-    // 定位「返回登录」链接
-    const link = wrapper.findAll('a').find((item) => item.text().includes('返回登录'))
-    // 断言：链接指向 /login，用户可放弃注册回到登录页
-    expect(link?.attributes('href')).toBe('/login')
+    // 定位「返回登录」路由链接
+    const link = wrapper
+      .findAllComponents(RouterLinkStub)
+      .find((item) => item.text().includes('返回登录'))
+    // 断言：使用 RouterLink 指向 /login，用户可放弃注册回到登录页
+    expect(link?.props('to')).toBe('/login')
   })
 })

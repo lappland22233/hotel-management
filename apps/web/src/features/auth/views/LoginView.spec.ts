@@ -23,7 +23,7 @@
 // 引入 vitest 原语与 vi（mock 路由、打桩 fetch、spy 提示组件）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // 引入 flushPromises 与 mount
-import { flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
 // 引入 VueWrapper 类型供辅助函数使用
 import type { VueWrapper } from '@vue/test-utils'
 // 引入 Element Plus 插件与 ElMessage（spy 全局提示）、ElSelect（定位门店下拉）
@@ -45,7 +45,7 @@ import {
   isRateLimited,
   // 把登录异常翻译成用户可见文案
   describeLoginError,
-// 结束导入
+  // 结束导入
 } from '../login-error'
 // 导入真实会话模块：重置、恢复、读状态（本页与恢复流程强耦合）
 import { resetSession, restoreSession, useSession } from '../session'
@@ -58,7 +58,7 @@ const mocks = vi.hoisted(() => ({
   route: { path: '/login', query: {} as Record<string, string> },
   // 路由 replace 的 mock，用于断言跳转
   replace: vi.fn(async () => undefined),
-// 结束 hoisted
+  // 结束 hoisted
 }))
 
 // mock vue-router，页面内的路由调用全部走假实现
@@ -67,11 +67,11 @@ vi.mock('vue-router', () => ({
   useRoute: () => mocks.route,
   // useRouter 只提供 replace
   useRouter: () => ({ replace: mocks.replace }),
-// 结束 mock 工厂
+  // 结束 mock 工厂
 }))
 
 // 挂载共享配置：注册 Element Plus
-const globalOptions = { plugins: [ElementPlus] }
+const globalOptions = { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
 // 凭据错误的标准文案（多处复用）
 const CREDENTIALS_MESSAGE = '账号或密码错误'
 
@@ -87,7 +87,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回预设 body
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -97,7 +97,7 @@ const sessionBody = {
   user: { id: 's1', username: 'front', displayName: '李前台', role: 'front_desk' },
   // CSRF 令牌
   csrfToken: 'csrf-abc',
-// 结束响应体
+  // 结束响应体
 }
 
 /** 填好账号密码并提交表单，等待异步结果落地 */
@@ -113,7 +113,7 @@ async function submitCredentials(wrapper: VueWrapper): Promise<void> {
   await wrapper.find('form').trigger('submit')
   // 等待登录请求与状态更新完成
   await flushPromises()
-// 结束 submitCredentials
+  // 结束 submitCredentials
 }
 
 /** 默认门店响应：空列表，避免挂载时的门店请求打到真实网络 */
@@ -125,9 +125,9 @@ function stubHotels(items: Array<{ id: string; name: string }> = []): void {
     'fetch',
     // 门店列表返回空数组，登录页因此隐藏门店下拉
     vi.fn(async () => jsonResponse({ items })),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
-// 结束 stubHotels
+  // 结束 stubHotels
 }
 
 // 每个用例前重置路由、跳转记录与会话，并兜住挂载期的门店请求
@@ -141,7 +141,7 @@ beforeEach(() => {
   // 登录页挂载即读取 `GET /public/hotels`
   // 默认返回空门店列表
   stubHotels()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩与 spy
@@ -152,7 +152,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   // 重置会话
   resetSession()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：登录页彩蛋（特定组合直接进入内置游戏，不发送任何凭据）
@@ -195,11 +195,11 @@ describe('登录页彩蛋', () => {
     expect(
       // 通过包装器读取原生 input 的 value
       wrapper.get<HTMLInputElement>('input[autocomplete="current-password"]').element.value,
-    // 断言结果为空字符串
+      // 断言结果为空字符串
     ).toBe('')
     // 卸载组件，释放游戏 iframe 等资源
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   })
 
   // 参数化用例：任何「近似」组合都必须交给服务端校验，不能被前端彩蛋逻辑误判
@@ -212,17 +212,18 @@ describe('登录页彩蛋', () => {
     ['0d00', '0721 '],
     // 账号尾部多空格
     ['0d00 ', '0721'],
-  // 逐个断言：仍走正常登录流程并被服务端拒绝
+    // 逐个断言：仍走正常登录流程并被服务端拒绝
   ])('近似组合 %s / %s 仍由服务端校验', async (name, password) => {
     // 挂载登录页
     const wrapper = mount(LoginView, { global: globalOptions })
     // 等待挂载期异步完成
     await flushPromises()
     // 登录接口桩：返回 401 凭据错误
-    const request = vi.fn(async () =>
-      // 错误体为标准凭据错误
-      jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: CREDENTIALS_MESSAGE }, 401),
-    // 结束桩函数
+    const request = vi.fn(
+      async () =>
+        // 错误体为标准凭据错误
+        jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: CREDENTIALS_MESSAGE }, 401),
+      // 结束桩函数
     )
     // 安装桩函数
     vi.stubGlobal('fetch', request)
@@ -244,9 +245,9 @@ describe('登录页彩蛋', () => {
     expect(mocks.replace).not.toHaveBeenCalled()
     // 卸载组件
     wrapper.unmount()
-  // 结束参数化用例
+    // 结束参数化用例
   })
-// 结束分组
+  // 结束分组
 })
 
 // 分组：describeLoginError 错误文案归类（纯函数）
@@ -259,18 +260,18 @@ describe('describeLoginError', () => {
       describeLoginError(
         // 网络错误（status 默认 0）
         new ApiError({ code: ErrorCode.NETWORK_ERROR, message: '请求失败，请稍后重试' }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：文案为网络不可用
+      // 断言：文案为网络不可用
     ).toBe(NETWORK_UNAVAILABLE_MESSAGE)
     // status === 0 同样视为网络层失败
     // HTTP_ERROR 且无 status 等价于请求根本没到达服务端
     expect(describeLoginError(new ApiError({ code: ErrorCode.HTTP_ERROR, message: '' }))).toBe(
       // 断言：同样归为网络不可用
       NETWORK_UNAVAILABLE_MESSAGE,
-    // 结束断言
+      // 结束断言
     )
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：5xx / INTERNAL_ERROR 保留「服务暂时不可用」类文案
@@ -281,9 +282,9 @@ describe('describeLoginError', () => {
       describeLoginError(
         // 500 内部错误
         new ApiError({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误', status: 500 }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：文案为服务端不可用
+      // 断言：文案为服务端不可用
     ).toBe(SERVER_UNAVAILABLE_MESSAGE)
     // 断言开始
     expect(
@@ -291,11 +292,11 @@ describe('describeLoginError', () => {
       describeLoginError(
         // 502 网关错误也属于服务端故障
         new ApiError({ code: ErrorCode.INTERNAL_ERROR, message: '网关错误', status: 502 }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：同样归为服务端不可用
+      // 断言：同样归为服务端不可用
     ).toBe(SERVER_UNAVAILABLE_MESSAGE)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：凭据错误保持「账号或密码错误」，不能被翻译成服务故障
@@ -312,13 +313,13 @@ describe('describeLoginError', () => {
           message: CREDENTIALS_MESSAGE,
           // HTTP 401
           status: 401,
-        // 结束错误构造
+          // 结束错误构造
         }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：文案仍是凭据错误
+      // 断言：文案仍是凭据错误
     ).toBe(CREDENTIALS_MESSAGE)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：429 交给倒计时组件接管，不产生静态文案
@@ -333,7 +334,7 @@ describe('describeLoginError', () => {
       status: 429,
       // 等待秒数用于倒计时
       retryAfterSeconds: 12,
-    // 结束错误构造
+      // 结束错误构造
     })
     // 断言：识别为限流错误，页面据此渲染倒计时
     expect(isRateLimited(limited)).toBe(true)
@@ -341,9 +342,9 @@ describe('describeLoginError', () => {
     expect(
       // 普通 400 不应被误判为限流
       isRateLimited(new ApiError({ code: ErrorCode.HTTP_ERROR, message: '', status: 400 })),
-    // 断言：不是限流
+      // 断言：不是限流
     ).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：其他业务错误沿用服务端文案，避免前端臆造
@@ -354,11 +355,11 @@ describe('describeLoginError', () => {
       describeLoginError(
         // CSRF 失效（403）属于业务错误
         new ApiError({ code: ErrorCode.CSRF_INVALID, message: '凭据已过期', status: 403 }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：直接展示服务端文案「凭据已过期」
+      // 断言：直接展示服务端文案「凭据已过期」
     ).toBe('凭据已过期')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：hotelSelectionError 只认 400 上的 fieldErrors.hotelId
@@ -373,7 +374,7 @@ describe('describeLoginError', () => {
       status: 400,
       // 字段错误：要求补选门店
       fieldErrors: { hotelId: HOTEL_SELECTION_REQUIRED_MESSAGE },
-    // 结束错误构造
+      // 结束错误构造
     })
     // 断言：识别为「需要补选门店」，页面据此聚焦下拉
     expect(hotelSelectionError(withField)).toBe(HOTEL_SELECTION_REQUIRED_MESSAGE)
@@ -392,11 +393,11 @@ describe('describeLoginError', () => {
           status: 400,
           // 字段错误落在账号上
           fieldErrors: { username: '账号格式不正确' },
-        // 结束错误构造
+          // 结束错误构造
         }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：返回 null，说明不是门店问题
+      // 断言：返回 null，说明不是门店问题
     ).toBeNull()
     // 凭据错误不能被当成门店问题
     // 断言开始
@@ -411,15 +412,15 @@ describe('describeLoginError', () => {
           message: CREDENTIALS_MESSAGE,
           // HTTP 401
           status: 401,
-        // 结束错误构造
+          // 结束错误构造
         }),
-      // 结束调用
+        // 结束调用
       ),
-    // 断言：返回 null，凭据问题应展示密码错误
+      // 断言：返回 null，凭据问题应展示密码错误
     ).toBeNull()
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 // 分组：登录页的提示渲染（同一原因只留一处主提示）
@@ -434,9 +435,9 @@ describe('LoginView 提示', () => {
       vi.fn(async () => {
         // fetch 在断网时抛 TypeError
         throw new TypeError('Failed to fetch')
-      // 结束桩函数
+        // 结束桩函数
       }),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 挂载登录页
@@ -455,7 +456,7 @@ describe('LoginView 提示', () => {
     expect(wrapper.find('.login-card__submit-error').exists()).toBe(true)
     // 断言：黄色恢复警示卡不存在，避免重复提示
     expect(wrapper.find('.login-card__restore').exists()).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：凭据错误仍提示「账号或密码错误」
@@ -465,10 +466,11 @@ describe('LoginView 提示', () => {
       // 指定全局名
       'fetch',
       // 桩函数返回 401
-      vi.fn(async () =>
-        // 错误体为标准凭据错误
-        jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: CREDENTIALS_MESSAGE }, 401),
-      // 结束 stubGlobal
+      vi.fn(
+        async () =>
+          // 错误体为标准凭据错误
+          jsonResponse({ code: ErrorCode.INVALID_CREDENTIALS, message: CREDENTIALS_MESSAGE }, 401),
+        // 结束 stubGlobal
       ),
     )
 
@@ -483,7 +485,7 @@ describe('LoginView 提示', () => {
     expect(text).toContain(CREDENTIALS_MESSAGE)
     // 断言：不展示网络故障文案
     expect(text).not.toContain(NETWORK_UNAVAILABLE_MESSAGE)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：reason=unavailable 时只渲染带重试按钮的警示卡，不渲染红色错误条
@@ -506,7 +508,7 @@ describe('LoginView 提示', () => {
     expect(wrapper.find('.login-card__submit-error').exists()).toBe(false)
     // 断言：也没有 el-alert 错误样式
     expect(wrapper.find('.el-alert--error').exists()).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：重试仍失败时只更新卡片，不再弹全局 toast
@@ -529,9 +531,9 @@ describe('LoginView 提示', () => {
       vi.fn(async () => {
         // 断网
         throw new TypeError('Failed to fetch')
-      // 结束桩函数
+        // 结束桩函数
       }),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 定位「重试读取会话」按钮
     const retry = wrapper.findAll('button').find((item) => item.text().includes('重试读取会话'))
@@ -550,7 +552,7 @@ describe('LoginView 提示', () => {
     expect(wrapper.text()).toContain(NETWORK_UNAVAILABLE_MESSAGE)
     // 断言：仍没有红色错误条
     expect(wrapper.find('.login-card__submit-error').exists()).toBe(false)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：会话恢复遇到 500 时提示「服务暂时不可用」，不提示「无法连接服务」
@@ -561,7 +563,7 @@ describe('LoginView 提示', () => {
       'fetch',
       // 服务端 500
       vi.fn(async () => jsonResponse({ code: ErrorCode.INTERNAL_ERROR, message: '内部错误' }, 500)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 走真实的会话恢复，验证 errorKind 归类能传导到页面文案
     // 执行恢复（预期失败）
@@ -583,7 +585,7 @@ describe('LoginView 提示', () => {
     // 服务端有响应但失败，不能让用户去排查网络或后端是否启动
     // 断言：不出现网络不可用文案
     expect(text).not.toContain(NETWORK_UNAVAILABLE_MESSAGE)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：reason=server 时警示卡文案为「服务暂时不可用」
@@ -606,7 +608,7 @@ describe('LoginView 提示', () => {
     expect(text).not.toContain(NETWORK_UNAVAILABLE_MESSAGE)
     // 断言：仍提供重试按钮
     expect(text).toContain('重试读取会话')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：重试后会话变为匿名（401）时警示卡消失且 URL 不再带 reason
@@ -627,10 +629,11 @@ describe('LoginView 提示', () => {
       // 指定全局名
       'fetch',
       // 桩函数返回 401
-      vi.fn(async () =>
-        // 会话已失效
-        jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
-      // 结束 stubGlobal
+      vi.fn(
+        async () =>
+          // 会话已失效
+          jsonResponse({ code: ErrorCode.UNAUTHENTICATED, message: '请先登录' }, 401),
+        // 结束 stubGlobal
       ),
     )
     // 定位重试按钮
@@ -649,7 +652,7 @@ describe('LoginView 提示', () => {
     // 过期的 reason 必须从地址栏去掉，同时保留登录后的回跳目标
     // 断言：replace 到 /login 且只保留 next
     expect(mocks.replace).toHaveBeenCalledWith({ path: '/login', query: { next: '/admin' } })
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：重试后恢复登录时直接回到 next 目标页
@@ -668,7 +671,7 @@ describe('LoginView 提示', () => {
       'fetch',
       // 恢复成功返回标准会话
       vi.fn(async () => jsonResponse(sessionBody)),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
     // 定位重试按钮
     const retry = wrapper.findAll('button').find((item) => item.text().includes('重试读取会话'))
@@ -681,9 +684,9 @@ describe('LoginView 提示', () => {
     expect(useSession().status).toBe('authenticated')
     // 断言：直接跳到用户原本要去的预订页
     expect(mocks.replace).toHaveBeenCalledWith('/admin/reservations')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 /** 按 URL 分流的 fetch 桩：门店列表与登录各返回各的响应 */
@@ -691,7 +694,7 @@ describe('LoginView 提示', () => {
 function stubRoutedFetch(
   // handler 同时拿到 url 与 init，用例可按请求体决策
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
-// 结束参数声明
+  // 结束参数声明
 ) {
   // 包装成 vi.fn 并记录调用
   const mock = vi.fn(async (input: string, init?: RequestInit) => handler(input, init))
@@ -699,19 +702,21 @@ function stubRoutedFetch(
   vi.stubGlobal('fetch', mock)
   // 返回桩函数供断言
   return mock
-// 结束 stubRoutedFetch
+  // 结束 stubRoutedFetch
 }
 
 /** 取出所有登录请求体，按发送顺序 */
 // 取出所有登录请求体，按发送顺序
 function loginBodies(mock: ReturnType<typeof stubRoutedFetch>): Array<Record<string, unknown>> {
   // 遍历全部调用
-  return mock.mock.calls
-    // 只保留登录接口的调用
-    .filter(([url]) => String(url).includes('/auth/login'))
-    // 把请求体解析成对象
-    .map(([, init]) => JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
-// 结束 loginBodies
+  return (
+    mock.mock.calls
+      // 只保留登录接口的调用
+      .filter(([url]) => String(url).includes('/auth/login'))
+      // 把请求体解析成对象
+      .map(([, init]) => JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+  )
+  // 结束 loginBodies
 }
 
 /** 当前渲染出的表单项标签，用于判断「门店」下拉是否出现 */
@@ -719,7 +724,7 @@ function loginBodies(mock: ReturnType<typeof stubRoutedFetch>): Array<Record<str
 function formLabels(wrapper: VueWrapper): string[] {
   // 读取所有表单项标签文本
   return wrapper.findAll('.el-form-item__label').map((item) => item.text())
-// 结束 formLabels
+  // 结束 formLabels
 }
 
 /** 门店下拉的占位文案：未选择时应为「请选择门店」 */
@@ -727,7 +732,7 @@ function formLabels(wrapper: VueWrapper): string[] {
 function hotelPlaceholder(wrapper: VueWrapper): string {
   // 读取下拉占位符文本
   return wrapper.find('.el-select__placeholder').text()
-// 结束 hotelPlaceholder
+  // 结束 hotelPlaceholder
 }
 
 /**
@@ -747,7 +752,7 @@ async function chooseHotel(wrapper: VueWrapper, id: string): Promise<void> {
   select.vm.$emit('change', id)
   // 等待响应式更新
   await flushPromises()
-// 结束 chooseHotel
+  // 结束 chooseHotel
 }
 
 /** 等过 `ElFormItem` 错误提示的 100ms 防抖 */
@@ -759,7 +764,7 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 150))
   // 最后冲洗，确保错误提示已上屏
   await flushPromises()
-// 结束 settle
+  // 结束 settle
 }
 
 // 分组：门店选择（多店 / 单店 / 补选 / 列表失败）
@@ -770,20 +775,21 @@ describe('LoginView 门店选择', () => {
     { id: 'h1', name: '望江门店' },
     // 南山门店
     { id: 'h2', name: '南山门店' },
-  // 结束夹具
+    // 结束夹具
   ]
 
   // 用例：两家门店时显示下拉，默认不选并提示「请选择门店」
   it('两家门店时显示门店下拉，默认不选并提示「请选择门店」', async () => {
     // 按 URL 分流：门店接口返回两家门店，登录接口返回会话
-    const fetchMock = stubRoutedFetch((url) =>
-      // 命中公开门店接口
-      url.includes('/public/hotels')
-        // 返回两家门店，页面应渲染下拉
-        ? jsonResponse({ items: twoHotels })
-        // 其他请求（登录）返回成功会话
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 命中公开门店接口
+        url.includes('/public/hotels')
+          ? // 返回两家门店，页面应渲染下拉
+            jsonResponse({ items: twoHotels })
+          : // 其他请求（登录）返回成功会话
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -810,20 +816,21 @@ describe('LoginView 门店选择', () => {
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：选择了门店后登录请求带该门店 ID
   it('选择了门店后登录请求带该门店 ID', async () => {
     // 按 URL 分流（同前）
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 返回两家门店
-        ? jsonResponse({ items: twoHotels })
-        // 登录接口返回成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 返回两家门店
+            jsonResponse({ items: twoHotels })
+          : // 登录接口返回成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -843,24 +850,25 @@ describe('LoginView 门店选择', () => {
     expect(loginBodies(fetchMock)).toEqual([
       // 与所选门店一致
       { username: 'front', password: 'secret', hotelId: 'h2' },
-    // 结束断言
+      // 结束断言
     ])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：只有一家门店时隐藏下拉，但请求体仍带该门店 ID
   it('只有一家门店时不显示下拉，但请求体仍带该门店 ID', async () => {
     // 按 URL 分流：门店接口只返回一家门店
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 唯一门店
-        ? jsonResponse({ items: [{ id: 'only', name: '唯一门店' }] })
-        // 登录接口返回成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 唯一门店
+            jsonResponse({ items: [{ id: 'only', name: '唯一门店' }] })
+          : // 登录接口返回成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -880,36 +888,37 @@ describe('LoginView 门店选择', () => {
     expect(loginBodies(fetchMock)).toEqual([
       // 门店 ID 为 only
       { username: 'front', password: 'secret', hotelId: 'only' },
-    // 结束断言
+      // 结束断言
     ])
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：400 fieldErrors.hotelId 时在门店字段提示、聚焦下拉，且不清空账号密码
   it('400 fieldErrors.hotelId 时在门店字段提示、聚焦下拉，且不清空账号密码', async () => {
     // 按 URL 分流：门店接口正常，登录接口返回 400 要求补选门店
-    stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 返回两家门店
-        ? jsonResponse({ items: twoHotels })
-        // 登录接口返回 400
-        : jsonResponse(
-            // 错误体
-            {
-              // 校验失败
-              code: ErrorCode.VALIDATION_ERROR,
-              // 总体提示
-              message: '请求参数有误',
-              // 字段错误：必须选择门店
-              fieldErrors: { hotelId: HOTEL_SELECTION_REQUIRED_MESSAGE },
-            // 结束错误体
-            },
-            // HTTP 400
-            400,
-          // 结束 jsonResponse
-          ),
-    // 结束 handler
+    stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 返回两家门店
+            jsonResponse({ items: twoHotels })
+          : // 登录接口返回 400
+            jsonResponse(
+              // 错误体
+              {
+                // 校验失败
+                code: ErrorCode.VALIDATION_ERROR,
+                // 总体提示
+                message: '请求参数有误',
+                // 字段错误：必须选择门店
+                fieldErrors: { hotelId: HOTEL_SELECTION_REQUIRED_MESSAGE },
+                // 结束错误体
+              },
+              // HTTP 400
+              400,
+              // 结束 jsonResponse
+            ),
+      // 结束 handler
     )
 
     // 挂载并 attachTo body，焦点断言需要真实 DOM
@@ -943,7 +952,7 @@ describe('LoginView 门店选择', () => {
     expect(useSession().status).not.toBe('authenticated')
     // 卸载组件，清理 attachTo 到 body 的节点
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：补选门店后重试，请求带所选门店 ID 且字段错误随之清除
@@ -954,17 +963,17 @@ describe('LoginView 门店选择', () => {
       if (url.includes('/public/hotels')) {
         // 返回两家门店
         return jsonResponse({ items: twoHotels })
-      // 结束 if
+        // 结束 if
       }
       // 第一次未带 hotelId → 400；带上所选门店后成功
       // 解析登录请求体，只看 hotelId
       const body = JSON.parse(String(init?.body ?? '{}')) as { hotelId?: string }
       // 带了 hotelId 就返回成功会话
       return body.hotelId
-        // 成功响应
-        ? jsonResponse(sessionBody)
-        // 否则返回 400 要求补选门店
-        : jsonResponse(
+        ? // 成功响应
+          jsonResponse(sessionBody)
+        : // 否则返回 400 要求补选门店
+          jsonResponse(
             // 错误体
             {
               // 校验失败
@@ -973,13 +982,13 @@ describe('LoginView 门店选择', () => {
               message: '请求参数有误',
               // 字段错误：必须选择门店
               fieldErrors: { hotelId: HOTEL_SELECTION_REQUIRED_MESSAGE },
-            // 结束错误体
+              // 结束错误体
             },
             // HTTP 400
             400,
-          // 结束 jsonResponse
+            // 结束 jsonResponse
           )
-    // 结束 handler
+      // 结束 handler
     })
 
     // 挂载登录页
@@ -1011,20 +1020,21 @@ describe('LoginView 门店选择', () => {
       { username: 'front', password: 'secret' },
       // 第二次：补上了所选门店
       { username: 'front', password: 'secret', hotelId: 'h2' },
-    // 结束断言
+      // 结束断言
     ])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：门店列表为空时隐藏下拉，登录请求不带 hotelId
   it('门店列表为空时隐藏下拉，登录请求不带 hotelId', async () => {
     // 门店接口返回空列表，登录接口成功
-    const fetchMock = stubRoutedFetch((url) =>
-      // 空列表
-      url.includes('/public/hotels') ? jsonResponse({ items: [] }) : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 空列表
+        url.includes('/public/hotels') ? jsonResponse({ items: [] }) : jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -1042,7 +1052,7 @@ describe('LoginView 门店选择', () => {
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：门店列表首次读取失败、服务端又要求选店时，要补拉列表并渲染下拉
@@ -1059,11 +1069,11 @@ describe('LoginView 门店选择', () => {
         if (hotelsAttempt === 1) {
           // 抛网络异常
           throw new TypeError('Failed to fetch')
-        // 结束 if
+          // 结束 if
         }
         // 第二次及以后返回两家门店，页面才能渲染下拉
         return jsonResponse({ items: twoHotels })
-      // 结束门店分支
+        // 结束门店分支
       }
       // 其他请求（登录）返回 400 要求补选门店
       return jsonResponse(
@@ -1075,13 +1085,13 @@ describe('LoginView 门店选择', () => {
           message: '请求参数有误',
           // 字段错误：必须选择门店
           fieldErrors: { hotelId: HOTEL_SELECTION_REQUIRED_MESSAGE },
-        // 结束错误体
+          // 结束错误体
         },
         // HTTP 400
         400,
-      // 结束 jsonResponse
+        // 结束 jsonResponse
       )
-    // 结束 handler
+      // 结束 handler
     })
 
     // 挂载登录页
@@ -1103,7 +1113,7 @@ describe('LoginView 门店选择', () => {
     expect(wrapper.find('.el-select').exists()).toBe(true)
     // 断言：门店接口被调用 2 次（首次失败 + 补拉）
     expect(hotelsAttempt).toBe(2)
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：公开门店接口失败时仍能登录，请求体不带 hotelId
@@ -1114,11 +1124,11 @@ describe('LoginView 门店选择', () => {
       if (url.includes('/public/hotels')) {
         // 抛网络异常
         throw new TypeError('Failed to fetch')
-      // 结束 if
+        // 结束 if
       }
       // 登录接口返回成功会话
       return jsonResponse(sessionBody)
-    // 结束 handler
+      // 结束 handler
     })
 
     // 挂载登录页
@@ -1139,9 +1149,9 @@ describe('LoginView 门店选择', () => {
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
     // 断言：仍然登录成功，登录主流程不被门店列表拖垮
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })
 
 /** 打开门店下拉并读取选项文案（选项挂在 body 上的浮层里） */
@@ -1157,23 +1167,25 @@ async function openHotelOptions(wrapper: VueWrapper): Promise<string[]> {
   return Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).map(
     // 去空格后的选项文案
     (item) => item.textContent?.trim() ?? '',
-  // 结束映射
+    // 结束映射
   )
-// 结束 openHotelOptions
+  // 结束 openHotelOptions
 }
 
 /** 取出门店列表请求的 URL，用于校验 `includeDisabled` 查询参数 */
 // 取出门店列表请求的 URL，用于校验 includeDisabled 查询参数
 function hotelCalls(mock: ReturnType<typeof stubRoutedFetch>): URL[] {
   // 遍历全部调用
-  return mock.mock.calls
-    // 取请求地址字符串
-    .map(([url]) => String(url))
-    // 只保留门店接口
-    .filter((url) => url.includes('/public/hotels'))
-    // 解析成 URL 便于读查询参数
-    .map((url) => new URL(url, 'http://localhost'))
-// 结束 hotelCalls
+  return (
+    mock.mock.calls
+      // 取请求地址字符串
+      .map(([url]) => String(url))
+      // 只保留门店接口
+      .filter((url) => url.includes('/public/hotels'))
+      // 解析成 URL 便于读查询参数
+      .map((url) => new URL(url, 'http://localhost'))
+  )
+  // 结束 hotelCalls
 }
 
 // 分组：停用门店（多门店 SaaS 中「同名同密码账号」的区分手段）
@@ -1185,20 +1197,21 @@ describe('LoginView 停用门店', () => {
     { id: 'h1', name: '望江门店', enabled: true },
     // 老城门店：停用
     { id: 'h2', name: '老城门店', enabled: false },
-  // 结束夹具
+    // 结束夹具
   ]
 
   // 用例：多店（含停用）默认不选，停用门店标注「（已停用）」但仍可选
   it('多店（含停用）默认不选，停用门店标注「（已停用）」但仍可选', async () => {
     // 门店接口返回含停用门店的列表，登录接口成功
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 返回混合列表
-        ? jsonResponse({ items: mixedHotels })
-        // 登录接口成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 返回混合列表
+            jsonResponse({ items: mixedHotels })
+          : // 登录接口成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -1226,7 +1239,7 @@ describe('LoginView 停用门店', () => {
     const disabledOption = Array.from(
       // 读取全部候选项
       document.body.querySelectorAll('.el-select-dropdown__item'),
-    // 按文本找到老城门店
+      // 按文本找到老城门店
     ).find((item) => item.textContent?.includes('老城门店'))
     // 断言：选项没有 is-disabled 类，说明仍可选择
     expect(disabledOption?.className).not.toContain('is-disabled')
@@ -1238,20 +1251,21 @@ describe('LoginView 停用门店', () => {
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
     // 卸载组件，清理浮层
     wrapper.unmount()
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：选择停用门店后登录请求带该门店 ID（用于区分同名同密码账号）
   it('选择停用门店后登录请求带该门店 ID（用于区分同名同密码账号）', async () => {
     // 门店接口返回混合列表，登录接口成功
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 返回混合列表
-        ? jsonResponse({ items: mixedHotels })
-        // 登录接口成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 返回混合列表
+            jsonResponse({ items: mixedHotels })
+          : // 登录接口成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -1271,24 +1285,25 @@ describe('LoginView 停用门店', () => {
     expect(loginBodies(fetchMock)).toEqual([
       // 与所选门店一致
       { username: 'front', password: 'secret', hotelId: 'h2' },
-    // 结束断言
+      // 结束断言
     ])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：唯一门店已停用时隐藏下拉，且请求体不带 hotelId
   it('唯一门店已停用时隐藏下拉，且请求体不带 hotelId', async () => {
     // 门店接口只返回一个停用门店，登录接口成功
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 唯一门店但已停用
-        ? jsonResponse({ items: [{ id: 'disabled-only', name: '停用门店', enabled: false }] })
-        // 登录接口成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 唯一门店但已停用
+            jsonResponse({ items: [{ id: 'disabled-only', name: '停用门店', enabled: false }] })
+          : // 登录接口成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -1309,20 +1324,21 @@ describe('LoginView 停用门店', () => {
     expect(loginBodies(fetchMock)).toEqual([{ username: 'front', password: 'secret' }])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
 
   // 用例：唯一门店启用时隐藏下拉，但仍自动带上该门店 ID（回归）
   it('唯一门店启用时隐藏下拉，但仍自动带上该门店 ID（回归）', async () => {
     // 门店接口返回唯一启用门店，登录接口成功
-    const fetchMock = stubRoutedFetch((url) =>
-      // 门店接口
-      url.includes('/public/hotels')
-        // 唯一且启用的门店
-        ? jsonResponse({ items: [{ id: 'enabled-only', name: '唯一启用门店', enabled: true }] })
-        // 登录接口成功
-        : jsonResponse(sessionBody),
-    // 结束 handler
+    const fetchMock = stubRoutedFetch(
+      (url) =>
+        // 门店接口
+        url.includes('/public/hotels')
+          ? // 唯一且启用的门店
+            jsonResponse({ items: [{ id: 'enabled-only', name: '唯一启用门店', enabled: true }] })
+          : // 登录接口成功
+            jsonResponse(sessionBody),
+      // 结束 handler
     )
 
     // 挂载登录页
@@ -1340,11 +1356,11 @@ describe('LoginView 停用门店', () => {
     expect(loginBodies(fetchMock)).toEqual([
       // 门店 ID 与唯一门店一致
       { username: 'front', password: 'secret', hotelId: 'enabled-only' },
-    // 结束断言
+      // 结束断言
     ])
     // 断言：登录成功
     expect(useSession().status).toBe('authenticated')
-  // 结束用例
+    // 结束用例
   })
-// 结束分组
+  // 结束分组
 })

@@ -8,6 +8,8 @@ import { ElPagination } from 'element-plus'
 
 // 引入异步区组件：统一处理加载中 / 失败重试 / 内容三种状态
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 统一空态：插画 + 标题 + 说明
+import EmptyState from '@/shared/EmptyState.vue'
 // 引入房晚计算工具：用于计算并展示「共 N 晚」与总价
 import { countNights } from '@/shared/hotel-date'
 // 引入房型查询表单：按日期与人数筛选
@@ -348,18 +350,12 @@ onBeforeUnmount(() => {
     <!-- 异步区：统一接管加载中与失败重试，正常时渲染默认插槽内容 -->
     <AsyncSection :loading="loading" :error="errorMessage || null" :on-retry="handleRetry">
       <!-- 无匹配房型空状态：人数或日期导致没有任何房型可匹配 -->
-      <div v-if="noMatchingRoomType" class="room-list-view__empty">
-        <!-- 装饰符号：纯视觉点缀，aria-hidden 避免读屏念出符号 -->
-        <span class="room-list-view__empty-ornament" aria-hidden="true">✦</span>
-        <!-- 空状态标题：直接给结论 -->
-        <p class="room-list-view__empty-title">无匹配房型</p>
-        <!-- 空状态说明：解释原因（人数要求不满足）并给出动作指引 -->
-        <p class="room-list-view__empty-desc">
-          当前筛选条件下没有满足人数要求的房型，请调整入住人数或日期后重试。
-        </p>
-        <!-- 补充建议：给出更具体的两条可选操作 -->
-        <p class="room-list-view__empty-hint">可尝试减少入住人数，或选择其他入住日期。</p>
-      </div>
+      <EmptyState
+        v-if="noMatchingRoomType"
+        class="room-list-view__empty"
+        title="无匹配房型"
+        description="当前筛选条件下没有满足人数要求的房型，请调整入住人数或日期后重试。可尝试减少入住人数，或选择其他入住日期。"
+      />
 
       <!-- 有匹配房型时：可能全部无房，但房型信息仍有参考价值，因此继续展示列表 -->
       <template v-else>
@@ -423,24 +419,24 @@ onBeforeUnmount(() => {
 
 /* 页头小标签：金色小字 + 大字距，作为栏目标签 */
 .room-list-view__eyebrow {
-  font-size: 12px;
-  color: var(--portal-gold);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
   letter-spacing: 0.18em;
 }
 
 /* 页面主标题：衬线大字号，建立页面层级起点 */
 .room-list-view__header h1 {
-  font-family: var(--portal-serif);
-  font-size: 28px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display-sm);
   font-weight: 700;
-  color: var(--portal-ink);
+  color: var(--color-text);
   letter-spacing: 0.04em;
 }
 
 /* 页头说明：小字弱化，只做补充说明 */
 .room-list-view__desc {
   font-size: var(--font-size-body-sm);
-  color: var(--portal-muted);
+  color: var(--color-text-muted);
 }
 
 /* 进度提示条：胶囊形浅米底，左对齐且宽度随内容自适应 */
@@ -450,18 +446,18 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
   align-self: flex-start;
   padding: 6px 14px;
-  font-size: 13px;
-  color: var(--portal-ink-soft);
-  background-color: #f3ead9;
-  border: 1px solid var(--portal-line);
-  border-radius: 999px;
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
 }
 
 /* 进度指示圆点：金色小圆点，作为状态条前的视觉标记 */
 .room-list-view__progress-dot {
   width: 6px;
   height: 6px;
-  background-color: var(--portal-gold);
+  background-color: var(--color-accent);
   border-radius: 50%;
 }
 
@@ -492,65 +488,24 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
   padding: var(--space-4);
   margin-bottom: var(--space-4);
-  background-color: #fbf0ed;
-  border: 1px solid #e6c6be;
-  border-left: 4px solid var(--portal-wine);
-  border-radius: var(--portal-radius-sm);
+  background-color: var(--tone-neutral-bg);
+  border: 1px solid var(--tone-neutral-border);
+  border-left: 4px solid var(--color-danger);
+  border-radius: var(--radius-control);
 }
 
 /* 无房提示标题：衬线字体 + 酒红色，形成明确警示层级 */
 .room-list-view__soldout-title {
-  font-family: var(--portal-serif);
-  font-size: 16px;
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-body);
   font-weight: 700;
-  color: var(--portal-wine);
+  color: var(--color-danger);
 }
 
 /* 无房提示说明：较小字号，说明日期区间与后续建议 */
 .room-list-view__soldout-desc {
-  font-size: 13px;
-  color: var(--portal-ink-soft);
-}
-
-/* 空状态容器：虚线边框卡片 + 居中排版，与「有内容」形成明显对比 */
-.room-list-view__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-8) var(--space-4);
-  text-align: center;
-  background-color: var(--portal-surface);
-  border: 1px dashed var(--portal-line-strong);
-  border-radius: var(--portal-radius);
-}
-
-/* 空状态装饰符号：金色小图形，起点缀作用 */
-.room-list-view__empty-ornament {
-  font-size: 20px;
-  line-height: 1;
-  color: var(--portal-gold);
-}
-
-/* 空状态标题：衬线字体，作为空状态的主结论 */
-.room-list-view__empty-title {
-  font-family: var(--portal-serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--portal-ink);
-}
-
-/* 空状态说明：限制约 36 字符宽的行长，保证阅读舒适 */
-.room-list-view__empty-desc {
-  max-width: 36em;
-  font-size: var(--font-size-body-sm);
-  color: var(--portal-muted);
-}
-
-/* 空状态补充建议：更小字号，给出可尝试的具体动作 */
-.room-list-view__empty-hint {
-  font-size: 13px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
 }
 
 /* 分页容器：水平居中并留出与列表的间距 */
@@ -558,46 +513,6 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: center;
   padding-top: var(--space-4);
-}
-
-/* 覆盖异步区的状态块：改为门户卡片样式（白底 + 暖色描边 + 圆角） */
-.room-list-view :deep(.async-section__state) {
-  padding: var(--space-8) var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-}
-
-/* 覆盖异步区加载动画：环色改为门户配色，顶部高亮用墨绿主色 */
-.room-list-view :deep(.async-section__spinner) {
-  border-color: var(--portal-line);
-  border-top-color: var(--portal-green);
-}
-
-/* 分页组件主题：透明底 + 深棕按钮色，融入门户配色 */
-.room-list-view :deep(.el-pagination) {
-  --el-pagination-bg-color: transparent;
-  --el-pagination-button-color: var(--portal-ink-soft);
-  gap: var(--space-1);
-}
-
-/* 页码与翻页按钮：34px 胶囊形描边按钮，替换默认方块样式 */
-.room-list-view :deep(.el-pagination button),
-.room-list-view :deep(.el-pager li) {
-  min-width: 34px;
-  height: 34px;
-  line-height: 34px;
-  font-weight: 500;
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: 999px;
-}
-
-/* 当前页页码：墨绿实底 + 米白字，形成清晰的选中态 */
-.room-list-view :deep(.el-pager li.is-active) {
-  color: #fffaf0;
-  background-color: var(--portal-green);
-  border-color: var(--portal-green);
 }
 
 /* 桌面端（≥768px）：加大间距、标题放大、房型列表改为两列 */
@@ -609,7 +524,7 @@ onBeforeUnmount(() => {
 
   /* 页面主标题放大到 32px，强化栏目感 */
   .room-list-view__header h1 {
-    font-size: 32px;
+    font-size: var(--font-size-display-sm);
   }
 
   /* 房型改为两列网格并加大列间距，便于对比挑选 */

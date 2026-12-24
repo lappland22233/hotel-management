@@ -21,7 +21,7 @@ import { getDb, withTransaction } from '../../db/index.ts'
 // errors：构造 400 校验错误。
 import { errors } from '../../http/errors.ts'
 // CSV 工具：joinListCell 把列表拼成一格、parseCsv 解析文本、splitListCell 拆分列表格、toCsvText 序列化。
-import { joinListCell, parseCsv, splitListCell, toCsvText } from '../../lib/csv.ts'
+import { joinListCell, parseCsv, restoreCsvFormulaPrefix, splitListCell, toCsvText } from '../../lib/csv.ts'
 // nowIso：创建 / 更新时间戳。
 import { nowIso } from '../../lib/date.ts'
 // toStringArray：把数据库里存成 JSON 文本的列表字段还原成字符串数组。
@@ -74,28 +74,17 @@ export const MAX_IMPORT_ROWS = 500
  * 一条行级错误。
  * line 是**文件中的真实行号**（表头为第 1 行），便于运营直接在 Excel 里定位。
  */
-export interface ImportRowError {
-  // 文件行号（1 基）。
-  line: number
-  // 人类可读的失败原因（中文）。
-  message: string
-}
 
 /**
  * 导入统计结果。
  * created + updated + skipped 恒等于参与处理的数据行数（空行不计入）。
  * errors 只包含 skipped 的行，与 skipped 数量一致。
  */
-export interface ImportResult {
-  // 新建的房型数量。
-  created: number
-  // 更新的房型数量。
-  updated: number
-  // 被跳过的非法行数量。
-  skipped: number
-  // 每一行被跳过的具体原因。
-  errors: ImportRowError[]
-}
+
+import type { ImportResult } from '../../../../../contracts/types.ts'
+
+export type { ImportResult }
+export type ImportRowError = ImportResult['errors'][number]
 
 /** 导出行：`id` 为空表示新建，`enabled` 输出 true/false，金额输出整数分。 */
 // 导出的列顺序与 ROOM_TYPE_CSV_COLUMNS 严格一致；运营改完可直接再导入。
@@ -309,7 +298,9 @@ function parseRow(row: ImportRow, columns: Map<RoomTypeCsvColumn, number>): RowP
     // 取列下标；未登记（理论上不会发生，因为表头已校验）时按空串处理。
     const index = columns.get(column)
     // 下标存在则取值，否则空串；?? '' 兜住「行比表头短」的情况。
-    return index === undefined ? '' : (row.cells[index] ?? '')
+    const raw = index === undefined ? '' : (row.cells[index] ?? '')
+    // 导出为防公式注入加过前导单引号；导入时还原，保证「导出再导入」不改写原文。
+    return restoreCsvFormulaPrefix(raw)
   }
 
   // 名称：必填，且作为门店内唯一键，长度限制与接口层一致（200）。

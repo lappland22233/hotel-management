@@ -44,7 +44,7 @@ import {
   updateRoomType,
   // 更新房型（PATCH）
   updateStaff,
-// 更新员工（写请求）
+  // 更新员工（写请求）
 } from './admin-api'
 
 // 请求记录类型：保存每次 fetch 的 URL 与 init，供断言检查
@@ -78,7 +78,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 直接返回预设 body
     json: async () => body,
-  // 类型断言：绕过 Response 的其余字段
+    // 类型断言：绕过 Response 的其余字段
   } as unknown as Response
 }
 
@@ -98,15 +98,15 @@ function stubFetch(handlers: Array<(call: FetchCall) => Response | Promise<Respo
     if (handler) {
       // 用 handler 生成响应（可返回 Promise，模拟慢请求）
       return handler(call)
-    // 结束 if
+      // 结束 if
     }
     // 未提供 handler 时的兜底：返回空分页结构，避免解构 undefined
     return jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 })
-  // 结束 fetchMock 定义
+    // 结束 fetchMock 定义
   })
   // 替换全局 fetch，使被测代码走桩函数
   vi.stubGlobal('fetch', fetchMock)
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 // 建立已认证会话，写入内存 CSRF 令牌
@@ -123,15 +123,15 @@ async function loginAs(): Promise<void> {
         user: { id: 's1', username: 'manager', displayName: '张经理', role: 'manager' },
         // CSRF 令牌写入会话，后续写请求从这里取值
         csrfToken: 'csrf-token-1',
-      // 结束响应体
+        // 结束响应体
       }),
-  // 结束 handlers 数组
+    // 结束 handlers 数组
   ])
   // 调用真实 login，让会话模块进入已认证状态并缓存 CSRF 令牌
   await login('manager', 'secret')
   // 清空调用记录，避免登录请求干扰后续断言
   calls.length = 0
-// 结束 loginAs
+  // 结束 loginAs
 }
 
 // 每个用例前把会话与调用记录清空，保证用例相互独立
@@ -140,7 +140,7 @@ beforeEach(() => {
   resetSession()
   // 清空请求记录
   calls.length = 0
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局打桩，防止 fetch 泄漏到其他测试文件
@@ -149,7 +149,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   // 重置会话，避免已登录状态影响后续用例
   resetSession()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：房态查询的查询串构造
@@ -174,7 +174,7 @@ describe('fetchRoomStatus', () => {
       page: 2,
       // 分页大小
       pageSize: 10,
-    // 结束入参
+      // 结束入参
     })
 
     // 取出本次请求记录
@@ -234,7 +234,7 @@ describe('写请求 CSRF 头', () => {
       currency: 'CNY',
       // 上架状态 true
       enabled: true,
-    // 结束入参
+      // 结束入参
     })
 
     // 断言：X-CSRF-Token 等于会话中的令牌，服务端据此校验来源
@@ -258,7 +258,7 @@ describe('写请求 CSRF 头', () => {
     expect(new URL(calls[0]!.url, 'http://localhost').pathname).toBe(
       // 'rt/1' 若不编码会被服务端解析成两个路径段，导致路由不匹配
       '/api/v1/admin/room-types/rt%2F1',
-    // 结束多行断言
+      // 结束多行断言
     )
     // 断言：局部更新使用 PATCH
     expect(calls[0]!.init?.method).toBe('PATCH')
@@ -291,7 +291,7 @@ describe('写请求 CSRF 头', () => {
     await expect(updateRoomType('rt1', { enabled: false })).rejects.toMatchObject({
       // 错误码为 UNAUTHENTICATED，页面据此跳转登录
       code: ErrorCode.UNAUTHENTICATED,
-    // 结束断言
+      // 结束断言
     })
     // 断言：一次请求都没有发出，避免后端记录大量 401
     expect(calls).toHaveLength(0)
@@ -320,7 +320,7 @@ describe('业务动作的 Idempotency-Key', () => {
       contactName: '张三',
       // 联系人电话
       contactPhone: '13800000000',
-    // 结束入参
+      // 结束入参
     })
 
     // 取出请求头中的幂等键
@@ -355,7 +355,7 @@ describe('业务动作的 Idempotency-Key', () => {
       contactName: '张三',
       // 联系电话
       contactPhone: '13800000000',
-    // 结束入参
+      // 结束入参
     }
     // 第一次提交（如网络中断但服务端已处理）
     await createReservation(input, key)
@@ -380,7 +380,7 @@ describe('业务动作的 Idempotency-Key', () => {
       () => jsonResponse({ id: 'v1' }),
       // 退房响应
       () => jsonResponse({ id: 'v1' }),
-    // 结束 handlers
+      // 结束 handlers
     ])
     // 取消预订，指定幂等键
     await cancelReservation('v1', 'key-cancel')
@@ -399,7 +399,7 @@ describe('业务动作的 Idempotency-Key', () => {
     for (const call of calls) {
       // 断言：三个写请求都带 CSRF 头
       expect(headerOf(call, 'X-CSRF-Token')).toBe('csrf-token-1')
-    // 结束循环
+      // 结束循环
     }
 
     // 入住带 { roomId }
@@ -410,7 +410,7 @@ describe('业务动作的 Idempotency-Key', () => {
     expect(new URL(calls[2]!.url, 'http://localhost').pathname).toBe(
       // 路径以 /check-out 结尾，区分入住与退房两个动作
       '/api/v1/admin/reservations/v1/check-out',
-    // 结束多行断言
+      // 结束多行断言
     )
   })
 })
@@ -435,7 +435,7 @@ describe('列表与详情查询', () => {
       page: 1,
       // 分页大小
       pageSize: 20,
-    // 结束入参
+      // 结束入参
     })
 
     // 断言：返回值是服务端分页结构原样透传，封装层不改写数据结构
@@ -476,7 +476,7 @@ describe('列表与详情查询', () => {
       () => jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 }),
       // 审计日志响应
       () => jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 }),
-    // 结束 handlers
+      // 结束 handlers
     ])
     // 按第 3 页取房型，验证分页参数透传
     await fetchRoomTypes({ page: 3, pageSize: 5 })
@@ -512,13 +512,13 @@ describe('错误映射', () => {
             message: '请检查填写内容',
             // 结束错误体
             fieldErrors: { checkoutDate: '离店日必须晚于入住日' },
-          // 结束 jsonResponse 参数
+            // 结束 jsonResponse 参数
           },
           // HTTP 400
           400,
-        // 结束 jsonResponse 调用
+          // 结束 jsonResponse 调用
         ),
-    // 结束 handlers
+      // 结束 handlers
     ])
 
     // 用 catch 把 rejection 转成值，便于逐条断言错误对象
@@ -547,9 +547,9 @@ describe('错误映射', () => {
         headers: new Headers({ 'Retry-After': '30' }),
         // 错误体带限流码与提示
         json: async () => ({ code: 'RATE_LIMITED', message: '请求过于频繁' }),
-      // 类型断言为 Response
+        // 类型断言为 Response
       } as unknown as Response
-    // 结束桩函数
+      // 结束桩函数
     })
     // 替换全局 fetch
     vi.stubGlobal('fetch', fetchMock)
@@ -558,7 +558,7 @@ describe('错误映射', () => {
     const error = (await fetchRoomStatus({ date: '2027-01-08' }).catch(
       // catch 把 rejection 转成值
       (caught: unknown) => caught,
-    // 断言为 ApiError 类型
+      // 断言为 ApiError 类型
     )) as ApiError
     // 断言：错误码归一为 RATE_LIMITED
     expect(error.code).toBe(ErrorCode.RATE_LIMITED)
@@ -580,16 +580,16 @@ describe('错误映射', () => {
       vi.fn(async () => {
         // fetch 在断网 / DNS 失败时抛 TypeError
         throw new TypeError('Failed to fetch')
-      // 结束桩函数
+        // 结束桩函数
       }),
-    // 结束 stubGlobal
+      // 结束 stubGlobal
     )
 
     // 调用房态接口并捕获错误
     const error = (await fetchRoomStatus({ date: '2027-01-08' }).catch(
       // catch 把 rejection 转成值
       (caught: unknown) => caught,
-    // 断言为 ApiError
+      // 断言为 ApiError
     )) as ApiError
     // 断言：错误码为 NETWORK_ERROR，页面可提示检查网络而不是「表单填写有误」
     expect(error.code).toBe(ErrorCode.NETWORK_ERROR)

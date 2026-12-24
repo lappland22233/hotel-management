@@ -11,29 +11,24 @@
 // 引入组合式 API：computed 派生权限与空态、onMounted 首屏加载、ref 保存状态、watch 监听分页
 import { computed, onMounted, ref, watch } from 'vue'
 // 按需引入 Element Plus 组件：按钮、空态、全局提示、确认弹窗、分页、表格、表格列、标签
-import {
-  ElButton,
-  ElEmpty,
-  ElMessage,
-  ElMessageBox,
-  ElPagination,
-  ElTable,
-  ElTableColumn,
-  ElTag,
-} from 'element-plus'
+import { ElButton, ElEmpty, ElMessage, ElTable, ElTableColumn } from 'element-plus'
 
 // 基于角色的权限判定：区分「可管理房间」与「可确认清洁」两类操作
 import { hasPermission } from '@/features/auth/permissions'
 // 读取当前登录用户，用于取出角色做权限判断
 import { currentUser } from '@/features/auth/session'
-// 通用异步区块：统一处理加载中、错误重试与空态展示
-import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头与数据表格卡片：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import DataTableCard from '@/shared/DataTableCard.vue'
+// 统一二次确认出口：取消返回 false，不抛异常
+import { confirmAction } from '@/shared/feedback'
 // 统一失败描述：把异常转换成可直接展示的中文提示
 import { describeSubmitFailure } from '@/shared/form-errors'
 // 管理端 API：房间分页列表、房型字典（用于把 roomTypeId 转名称）、确认清洁
 import { fetchRooms, fetchRoomTypes, markRoomClean } from '../api/admin-api'
-// 清洁状态中文文案映射：clean / needs_cleaning → 待清洁 / 已清洁
-import { CLEANING_STATUS_LABELS } from '../api/types'
+// 统一状态徽标：启用、维修、清洁状态均从共享登记表取文案与 tone
+import StatusBadge from '@/shared/StatusBadge.vue'
+import { cleaningStatusBadge, enabledBadge, maintenanceBadge } from '@/shared/status'
 // 数据类型：AdminRoomType 用于房型下拉，Room 为房间行数据
 import type { AdminRoomType, Room } from '../api/types'
 // 订阅门店切换事件：切换酒店后需要重新拉取房型与房间
@@ -144,17 +139,12 @@ async function handleSaved(): Promise<void> {
 // 确认清洁：先弹出二次确认（房态变更不可逆提示），确认后调用后端把房态改为可用
 async function confirmClean(row: Room): Promise<void> {
   // 二次确认：清洁确认会让房间重新可入住，属于状态变更，必须让用户明确确认
-  try {
-    // 弹出确认框，文案中带上房号与后果说明
-    await ElMessageBox.confirm(
-      `确认房间 ${row.roomNumber} 已完成清扫？确认后房态变为可用，可重新办理入住。`,
-      '确认清洁',
-      { confirmButtonText: '确认清洁', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    // 用户点取消或关闭弹窗：直接返回，不发起任何请求
-    return
-  }
+  const confirmed = await confirmAction(
+    `确认房间 ${row.roomNumber} 已完成清扫？确认后房态变为「可用」，可重新办理入住。`,
+    { title: '确认清洁', confirmText: '确认清洁', cancelText: '取消', type: 'warning' },
+  )
+  // 用户点取消或关闭弹窗：直接返回，不发起任何请求
+  if (!confirmed) return
 
   // 记录正在清洁的房间 id，令该行按钮进入 loading
   cleaningId.value = row.id
@@ -205,129 +195,98 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
 
 <template>
   <section class="rooms">
-    <!-- 页面头部：左侧标题说明，右侧新建按钮（按权限渲染） -->
-    <header class="rooms__header">
-      <!-- 标题与副标题容器 -->
-      <div>
-        <!-- 页面标题：与左侧导航「房间」菜单对应 -->
-        <h2 class="rooms__title">房间</h2>
-        <!-- 页面说明：一句话交代本页可维护的字段与操作范围 -->
-        <p class="rooms__hint">维护房号、房型、楼层、启用与维修状态，并确认清洁。</p>
-      </div>
-      <!-- 新建房间按钮：仅 room:manage 权限可见，避免无权限用户点击后被后端拒绝 -->
-      <ElButton v-if="canManage" type="primary" @click="openCreate">新建房间</ElButton>
-    </header>
+    <!-- 页面头：唯一 h1、说明与新建入口 -->
+    <PageHeader title="房间" hint="维护房号、房型、楼层、启用与维修状态，并确认清洁。">
+      <template #actions>
+        <ElButton v-if="canManage" type="primary" @click="openCreate">新建房间</ElButton>
+      </template>
+    </PageHeader>
 
-    <!-- 表格卡片：统一卡片容器，内部为异步区块 -->
-    <div class="surface-card rooms__body">
-      <!-- 异步区块：统一处理加载中/错误重试/空态，正常时渲染表格与分页 -->
-      <AsyncSection
-        :loading="loading"
-        :error="loadError"
-        :empty="isEmpty"
-        empty-text="还没有房间，先新建房间"
-        :on-retry="load"
-      >
-        <!-- 表格横向滚动容器：列较多时窄屏可左右滑动 -->
-        <div class="rooms__table-wrap">
-          <!-- 房间表格：row-key 用 id，stripe 斑马纹，auto 布局让列宽随内容自适应 -->
-          <ElTable :data="items" row-key="id" stripe table-layout="auto">
-            <!-- 房号列：如 8801，门店内唯一 -->
-            <ElTableColumn prop="roomNumber" label="房号" min-width="100" />
-            <!-- 房型列：后端只给 roomTypeId，需要前端字典翻译成名称 -->
-            <ElTableColumn label="房型" min-width="140">
-              <!-- 自定义单元格：调用 roomTypeName 做 id → 名称映射 -->
-              <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
-            </ElTableColumn>
-            <!-- 楼层列：用于按层分批打扫与排房 -->
-            <ElTableColumn prop="floor" label="楼层" min-width="80" />
-            <!-- 启用列：停用房间不参与排房与预订 -->
-            <ElTableColumn label="启用" min-width="90">
-              <!-- 自定义单元格：按 enabled 展示启用/停用标签 -->
-              <template #default="{ row }">
-                <!-- 启用状态标签：启用为绿色可售、停用为灰色不可排房 -->
-                <ElTag :type="row.enabled ? 'success' : 'info'" disable-transitions>
-                  {{ row.enabled ? '已启用' : '已停用' }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 维修列：维修中房间不可售，用红色标签强调风险 -->
-            <ElTableColumn label="维修" min-width="90">
-              <!-- 自定义单元格：按 maintenance 展示维修中/正常 -->
-              <template #default="{ row }">
-                <!-- 维修标签：维修中红色高亮，正常为绿色 -->
-                <ElTag :type="row.maintenance ? 'danger' : 'success'" disable-transitions>
-                  {{ row.maintenance ? '维修中' : '正常' }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 清洁状态列：待清洁为橙色警示，已清洁为绿色 -->
-            <ElTableColumn label="清洁状态" min-width="110">
-              <!-- 自定义单元格：文案取自 CLEANING_STATUS_LABELS，避免各页面手写中文 -->
-              <template #default="{ row }">
-                <!-- 清洁状态标签：已清洁为绿色、待清洁为橙色，提示需要安排保洁 -->
-                <ElTag
-                  :type="row.cleaningStatus === 'clean' ? 'success' : 'warning'"
-                  disable-transitions
-                >
-                  {{ CLEANING_STATUS_LABELS[row.cleaningStatus as 'clean' | 'needs_cleaning'] }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <!-- 操作列：管理或清洁权限任一存在即展示，列内按钮再分别按权限控制 -->
-            <ElTableColumn v-if="canManage || canClean" label="操作" min-width="160">
-              <!-- 自定义单元格：一行内可能同时有「编辑」与「确认清洁」 -->
-              <template #default="{ row }">
-                <!-- 操作按钮容器：横向排列并允许换行，窄屏下不互相挤压 -->
-                <div class="rooms__actions">
-                  <!-- 编辑按钮：仅 room:manage 可见；aria-label 带上房号便于读屏定位行 -->
-                  <ElButton
-                    v-if="canManage"
-                    size="small"
-                    text
-                    type="primary"
-                    :aria-label="`编辑房间 ${row.roomNumber}`"
-                    @click="openEdit(row as Room)"
-                  >
-                    编辑
-                  </ElButton>
-                  <!-- 确认清洁按钮：仅在拥有 room:clean 且该房间确实待清洁时出现 -->
-                  <ElButton
-                    v-if="canClean && row.cleaningStatus === 'needs_cleaning'"
-                    size="small"
-                    type="primary"
-                    plain
-                    :loading="cleaningId === row.id"
-                    :aria-label="`确认房间 ${row.roomNumber} 已清洁`"
-                    @click="confirmClean(row as Room)"
-                  >
-                    确认清洁
-                  </ElButton>
-                </div>
-              </template>
-            </ElTableColumn>
-            <!-- 表格自身空态：数据为空时展示空状态组件 -->
-            <template #empty>
-              <!-- 表格空态：没有房间时展示占位说明，引导用户新建房间 -->
-              <ElEmpty description="没有房间" />
-            </template>
-          </ElTable>
-        </div>
-
-        <!-- 分页容器：右对齐展示分页器 -->
-        <div class="rooms__pagination">
-          <!-- 分页器：双向绑定页码与页大小，total 来自后端，background 使用块状按钮 -->
-          <ElPagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next"
-            background
-          />
-        </div>
-      </AsyncSection>
-    </div>
+    <!-- 数据表格卡片：统一异步状态、滚动容器与分页 -->
+    <DataTableCard
+      v-model:page="page"
+      v-model:page-size="pageSize"
+      :loading="loading"
+      :error="loadError"
+      :empty="isEmpty"
+      empty-text="还没有房间，先新建房间"
+      :total="total"
+      :on-retry="load"
+    >
+      <!-- 房间表格：row-key 用 id，stripe 斑马纹，auto 布局让列宽随内容自适应 -->
+      <ElTable :data="items" row-key="id" stripe table-layout="auto">
+        <!-- 房号列：如 8801，门店内唯一 -->
+        <ElTableColumn prop="roomNumber" label="房号" min-width="100" />
+        <!-- 房型列：后端只给 roomTypeId，需要前端字典翻译成名称 -->
+        <ElTableColumn label="房型" min-width="140">
+          <!-- 自定义单元格：调用 roomTypeName 做 id → 名称映射 -->
+          <template #default="{ row }">{{ roomTypeName(row.roomTypeId) }}</template>
+        </ElTableColumn>
+        <!-- 楼层列：用于按层分批打扫与排房 -->
+        <ElTableColumn prop="floor" label="楼层" min-width="80" />
+        <!-- 启用列：停用房间不参与排房与预订 -->
+        <ElTableColumn label="启用" min-width="90">
+          <!-- 自定义单元格：按 enabled 展示启用/停用标签 -->
+          <template #default="{ row }">
+            <StatusBadge v-bind="enabledBadge(row.enabled)" />
+          </template>
+        </ElTableColumn>
+        <!-- 维修列：维修中房间不可售，用红色标签强调风险 -->
+        <ElTableColumn label="维修" min-width="90">
+          <!-- 自定义单元格：按 maintenance 展示维修中/正常 -->
+          <template #default="{ row }">
+            <StatusBadge v-bind="maintenanceBadge(row.maintenance)" />
+          </template>
+        </ElTableColumn>
+        <!-- 清洁状态列：待清洁为橙色警示，已清洁为绿色 -->
+        <ElTableColumn label="清洁状态" min-width="110">
+          <!-- 自定义单元格：文案取自 CLEANING_STATUS_LABELS，避免各页面手写中文 -->
+          <template #default="{ row }">
+            <!-- 清洁状态标签：已清洁为绿色、待清洁为橙色，提示需要安排保洁 -->
+            <StatusBadge
+              v-bind="cleaningStatusBadge(row.cleaningStatus as 'clean' | 'needs_cleaning')"
+            />
+          </template>
+        </ElTableColumn>
+        <!-- 操作列：管理或清洁权限任一存在即展示，列内按钮再分别按权限控制 -->
+        <ElTableColumn v-if="canManage || canClean" label="操作" min-width="160">
+          <!-- 自定义单元格：一行内可能同时有「编辑」与「确认清洁」 -->
+          <template #default="{ row }">
+            <!-- 操作按钮容器：横向排列并允许换行，窄屏下不互相挤压 -->
+            <div class="rooms__actions">
+              <!-- 编辑按钮：仅 room:manage 可见；aria-label 带上房号便于读屏定位行 -->
+              <ElButton
+                v-if="canManage"
+                size="small"
+                text
+                type="primary"
+                :aria-label="`编辑房间 ${row.roomNumber}`"
+                @click="openEdit(row as Room)"
+              >
+                编辑
+              </ElButton>
+              <!-- 确认清洁按钮：仅在拥有 room:clean 且该房间确实待清洁时出现 -->
+              <ElButton
+                v-if="canClean && row.cleaningStatus === 'needs_cleaning'"
+                size="small"
+                type="primary"
+                plain
+                :loading="cleaningId === row.id"
+                :aria-label="`确认房间 ${row.roomNumber} 已清洁`"
+                @click="confirmClean(row as Room)"
+              >
+                确认清洁
+              </ElButton>
+            </div>
+          </template>
+        </ElTableColumn>
+        <!-- 表格自身空态：数据为空时展示空状态组件 -->
+        <template #empty>
+          <!-- 表格空态：没有房间时展示占位说明，引导用户新建房间 -->
+          <ElEmpty description="没有房间" />
+        </template>
+      </ElTable>
+    </DataTableCard>
 
     <!-- 房间表单弹窗：room 为 null 时新建、有值时编辑；同时传入房型字典供下拉选择 -->
     <RoomFormDialog
@@ -348,50 +307,10 @@ const isEmpty = computed(() => !loading.value && !loadError.value && items.value
   gap: var(--space-4);
 }
 
-/* 页面头部：标题区与新建按钮左右分布，窄屏自动换行 */
-.rooms__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-/* 页面主标题字号：使用主题标题字号，保持各管理页一致 */
-.rooms__title {
-  font-size: var(--font-size-title);
-}
-
-/* 副标题样式：弱化颜色与字号，作为辅助说明 */
-.rooms__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 表格卡片内容区：统一内边距，纵向排列表格与分页 */
-.rooms__body {
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* 表格容器：占满宽度，列较多时允许横向滚动 */
-.rooms__table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
 /* 行内操作按钮组：横向排列，允许换行以适配窄屏 */
 .rooms__actions {
   display: flex;
   gap: var(--space-1);
   flex-wrap: wrap;
-}
-
-/* 分页容器：右对齐，符合管理端列表习惯 */
-.rooms__pagination {
-  display: flex;
-  justify-content: flex-end;
 }
 </style>

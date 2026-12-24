@@ -158,7 +158,6 @@ function handleReset(): void {
           placeholder="选择入住日"
           :disabled-date="disabledDate"
           :clearable="false"
-          popper-class="portal-date-popper"
           class="room-search__control"
           @change="handleCheckInChange"
         />
@@ -173,7 +172,6 @@ function handleReset(): void {
           placeholder="选择离店日"
           :disabled-date="disabledDate"
           :clearable="false"
-          popper-class="portal-date-popper"
           class="room-search__control"
         />
       </ElFormItem>
@@ -217,10 +215,10 @@ function handleReset(): void {
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-4);
-  background-color: var(--portal-surface);
-  border: 1px solid var(--portal-line);
-  border-radius: var(--portal-radius);
-  box-shadow: 0 10px 30px rgb(36 25 30 / 6%);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-large);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 字段区：移动端单列纵向排列，字段之间用间距令牌统一留白 */
@@ -243,9 +241,9 @@ function handleReset(): void {
 .room-search :deep(.el-form-item__label) {
   height: auto;
   margin-bottom: var(--space-2);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 600;
-  color: var(--portal-ink-soft);
+  color: var(--color-text-secondary);
   letter-spacing: 0.1em;
 }
 
@@ -254,9 +252,9 @@ function handleReset(): void {
 .room-search :deep(.el-select__wrapper) {
   min-height: 44px;
   padding: 0 var(--space-3);
-  background-color: #ffffff;
-  border-radius: var(--portal-radius-sm);
-  box-shadow: 0 0 0 1px #d9c9b2 inset;
+  background-color: var(--color-surface);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
   transition:
     box-shadow 0.15s ease,
     background-color 0.15s ease;
@@ -265,15 +263,15 @@ function handleReset(): void {
 /* 悬停态：描边转为黄铜金，提示控件可交互 */
 .room-search :deep(.el-input__wrapper:hover),
 .room-search :deep(.el-select__wrapper:hover) {
-  box-shadow: 0 0 0 1px #b8873f inset;
+  box-shadow: 0 0 0 1px var(--color-accent) inset;
 }
 
 /* 聚焦态：墨绿描边 + 3px 柔光外环，与门户主色呼应且满足可见焦点要求 */
 .room-search :deep(.el-input__wrapper.is-focus),
 .room-search :deep(.el-select__wrapper.is-focused) {
   box-shadow:
-    0 0 0 1px var(--portal-green) inset,
-    0 0 0 3px rgb(47 74 60 / 12%);
+    0 0 0 1px var(--color-brand) inset,
+    0 0 0 3px color-mix(in srgb, var(--color-brand) 12%, transparent);
 }
 
 /* 数字输入撑满列宽，避免在栅格中比日期框窄一截 */
@@ -298,21 +296,21 @@ function handleReset(): void {
   padding: 0 22px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* 次要按钮（重置）：透明底 + 强描边，视觉上弱于主按钮 */
 .room-search :deep(.el-button:not(.el-button--primary)) {
-  color: var(--portal-ink-soft);
+  color: var(--color-text-secondary);
   background-color: transparent;
-  border-color: var(--portal-line-strong);
+  border-color: var(--color-border-strong);
 }
 
 /* 次要按钮悬停：转为米色底 + 墨绿字与描边，给出明确反馈 */
 .room-search :deep(.el-button:not(.el-button--primary):hover) {
-  color: var(--portal-green);
-  background-color: #f3efe4;
-  border-color: var(--portal-green);
+  color: var(--color-brand);
+  background-color: var(--color-surface-subtle);
+  border-color: var(--color-brand);
 }
 
 /* 操作区：移动端纵向排列，上方用虚线分隔字段区，形成票根式分割 */
@@ -321,20 +319,20 @@ function handleReset(): void {
   flex-direction: column;
   gap: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px dashed var(--portal-line);
+  border-top: 1px dashed var(--color-border);
 }
 
 /* 房晚数提示：小字弱化，只在用户需要核对时提供信息 */
 .room-search__nights {
-  font-size: 13px;
-  color: var(--portal-muted);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-muted);
 }
 
 /* 房晚数数字：衬线加大字号强调，让「共 N 晚」一眼可见 */
 .room-search__nights strong {
-  font-family: var(--portal-serif);
-  font-size: 18px;
-  color: var(--portal-ink);
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title-sm);
+  color: var(--color-text);
 }
 
 /* 按钮组：右对齐排列，符合「主要操作在右下」的阅读习惯 */

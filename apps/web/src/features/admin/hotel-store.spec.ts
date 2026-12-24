@@ -83,7 +83,7 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: new Headers(),
     // json 返回预设 body
     json: async () => body,
-  // 类型断言为 Response
+    // 类型断言为 Response
   } as unknown as Response
 }
 
@@ -101,17 +101,17 @@ function stubFetch(options: { hotels?: unknown; failHotels?: boolean } = {}) {
       if (options.failHotels) {
         // 抛 TypeError 模拟浏览器断网 / DNS 失败
         throw new TypeError('Failed to fetch')
-      // 结束失败分支
+        // 结束失败分支
       }
       // 返回给定门店数据，缺省为空列表
       return jsonResponse(options.hotels ?? { items: [] })
-    // 结束门店接口分支
+      // 结束门店接口分支
     }
     // 其他请求一律视为意外，抛出可读错误
     throw new Error(`未预期的请求：${url}`)
-  // 结束桩函数
+    // 结束桩函数
   })
-// 结束 stubFetch
+  // 结束 stubFetch
 }
 
 // 建立会话；hotelId 即会话所属门店
@@ -123,22 +123,23 @@ async function loginAs(role: StaffRole, hotelId: string): Promise<void> {
     // 指定替换的全局名
     'fetch',
     // 桩函数只处理这一次登录请求
-    vi.fn(async () =>
-      // 返回登录成功响应
-      jsonResponse({
-        // 用户信息带角色与所属门店（这是门店默认值的来源）
-        user: { id: 's1', username: 'staff', displayName: '员工', role, hotelId },
-        // CSRF 令牌，本文件不直接断言
-        csrfToken: 'csrf-1',
-      // 结束响应体
-      }),
-    // 结束桩函数
+    vi.fn(
+      async () =>
+        // 返回登录成功响应
+        jsonResponse({
+          // 用户信息带角色与所属门店（这是门店默认值的来源）
+          user: { id: 's1', username: 'staff', displayName: '员工', role, hotelId },
+          // CSRF 令牌，本文件不直接断言
+          csrfToken: 'csrf-1',
+          // 结束响应体
+        }),
+      // 结束桩函数
     ),
-  // 结束 stubGlobal
+    // 结束 stubGlobal
   )
   // 调用真实 login，让会话进入已认证状态
   await login('staff', 'secret')
-// 结束 loginAs
+  // 结束 loginAs
 }
 
 // 每个用例前重置会话与门店 store，保证用例互不干扰
@@ -147,7 +148,7 @@ beforeEach(() => {
   resetSession()
   // 重置门店上下文（清空列表、当前门店、loaded 与 error）
   resetHotelStore()
-// 结束 beforeEach
+  // 结束 beforeEach
 })
 
 // 每个用例后清理全局替换与状态
@@ -158,7 +159,7 @@ afterEach(() => {
   resetSession()
   // 重置门店上下文
   resetHotelStore()
-// 结束 afterEach
+  // 结束 afterEach
 })
 
 // 分组：loadHotels 的可见范围、兼容性与失败降级

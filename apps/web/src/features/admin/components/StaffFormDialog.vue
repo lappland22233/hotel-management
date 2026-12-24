@@ -17,8 +17,6 @@ import { computed, reactive, ref, watch } from 'vue'
 // 引入 Element Plus 的提示、弹窗、表单、输入、选择、开关组件
 import {
   ElAlert,
-  ElButton,
-  ElDialog,
   ElForm,
   ElFormItem,
   ElInput,
@@ -27,6 +25,7 @@ import {
   ElSelect,
   ElSwitch,
 } from 'element-plus'
+import FormDialog from '@/shared/FormDialog.vue'
 // 以类型方式引入表单实例与校验规则类型
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -100,8 +99,8 @@ const managerHint = computed(() =>
   // 经理视角：强调不能创建或提权为运维管理员
   role === 'manager'
     ? '经理只能创建和维护业务角色，不能创建或提权为运维管理员。'
-    // 运维视角：强调可维护全部角色且操作会被审计
-    : '运维管理员可维护全部角色，操作会被审计。',
+    : // 运维视角：强调可维护全部角色且操作会被审计
+      '运维管理员可维护全部角色，操作会被审计。',
 )
 
 // 生成空白表单：新建与重置时使用
@@ -246,7 +245,7 @@ async function submit(): Promise<void> {
     if (props.staff) {
       await updateStaff(props.staff.id, buildPayload())
       // 更新成功轻提示
-      ElMessage.success('员工信息已更新')
+      ElMessage.success('员工已更新')
     } else {
       // 新建模式：调用创建接口
       await createStaff(buildPayload())
@@ -270,15 +269,17 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <ElDialog
+  <FormDialog
     :model-value="props.visible"
     :title="title"
-    width="520px"
-    :close-on-click-modal="false"
+    size="md"
+    :loading="submitting"
     @update:model-value="(value: boolean) => !value && close()"
+    @submit="submit"
   >
     <!-- 员工表单：绑定实例、模型与规则；阻止默认提交后走自定义逻辑 -->
     <ElForm
+      class="ui-form"
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -286,10 +287,10 @@ async function submit(): Promise<void> {
       @submit.prevent="submit"
     >
       <!-- 身份提示：说明当前登录人可维护的角色范围 -->
-      <ElAlert class="form-alert" type="info" :closable="false" show-icon :title="managerHint" />
+      <ElAlert type="info" :closable="false" show-icon :title="managerHint" />
 
       <!-- 第一行网格：账号与姓名并排 -->
-      <div class="form-grid">
+      <div class="ui-form-grid">
         <!-- 账号项：prop 关联校验，error 透传服务端「账号已存在」等错误 -->
         <ElFormItem label="账号" prop="username" :error="fieldErrors.username">
           <!-- 账号输入框：限制 40 字符 -->
@@ -304,7 +305,7 @@ async function submit(): Promise<void> {
       </div>
 
       <!-- 第二行网格：角色与启用并排 -->
-      <div class="form-grid">
+      <div class="ui-form-grid">
         <!-- 角色项：选项已按当前身份过滤，避免越权选择 -->
         <ElFormItem label="角色" prop="role" :error="fieldErrors.role">
           <!-- 角色下拉：双向绑定表单角色 -->
@@ -343,45 +344,12 @@ async function submit(): Promise<void> {
       </ElFormItem>
 
       <!-- 业务说明：解释停用与改密对会话和登录的影响 -->
-      <p class="form-hint">停用账号会立即使该员工的所有会话失效。修改密码只影响后续登录。</p>
+      <p class="ui-form-hint">停用账号会立即使该员工的所有会话失效。修改密码只影响后续登录。</p>
 
       <!-- 整体错误提示：仅在有错误时渲染，role=alert 便于读屏播报 -->
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="ui-form-error" role="alert">{{ errorMessage }}</p>
     </ElForm>
 
     <!-- 底部按钮插槽：取消与保存 -->
-    <template #footer>
-      <!-- 取消按钮：提交中禁用 -->
-      <ElButton :disabled="submitting" @click="close">取消</ElButton>
-      <!-- 保存按钮：主按钮，提交中显示 loading -->
-      <ElButton type="primary" :loading="submitting" @click="submit">保存</ElButton>
-    </template>
-  </ElDialog>
+  </FormDialog>
 </template>
-
-<style scoped>
-/* 短字段网格：自适应列宽，每列至少 160px，空间足够时自动多列排布 */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0 var(--space-4);
-}
-
-/* 身份提示条：底部留白，与表单字段分隔 */
-.form-alert {
-  margin-bottom: var(--space-3);
-}
-
-/* 表单辅助说明：弱化颜色与字号，底部留白避免贴住下个元素 */
-.form-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  margin-bottom: var(--space-2);
-}
-
-/* 整体错误文字：使用维修状态的告警色，字号与说明文字一致 */
-.form-error {
-  color: var(--color-status-maintenance);
-  font-size: var(--font-size-body-sm);
-}
-</style>

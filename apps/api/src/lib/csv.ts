@@ -2,7 +2,8 @@
  * 模块职责（lib/csv.ts）：CSV 的导出与导入工具集。
  *
  * 导出侧（csvCell / csvLine / toCsvText / centsToYuan）：
- * 保证生成的文件能被 Excel 正确识别——带 UTF-8 BOM、CRLF 换行、按需加双引号。
+ * 保证生成的文件能被 Excel 正确识别——带 UTF-8 BOM、CRLF 换行、按需加双引号；
+ * 以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格加前导单引号，防止公式注入。
  * 导入侧（parseCsv / splitListCell）：保证宽容解析，个别工具的不规范写法不至于让整份文件失败。
  * 金额约定：库内以「分」为单位存整数（规避浮点误差），导出时统一转成两位小数的「元」字符串。
  * 列表列约定：多值字段用 `|` 分隔（因为 `,` 是 CSV 分隔符，`|` 不冲突）。
@@ -23,13 +24,32 @@ export const CSV_BOM = '\uFEFF'
 // 提前编译成常量正则，供 csvCell 反复使用，避免每个单元格都新建一次 RegExp。
 const NEEDS_QUOTE = /[",\r\n]/
 
+// 公式注入触发字符：=、+、-、@ 以及制表符 / 回车。
+// Excel 等表格工具会把以这些字符开头的单元格当作公式解析，可能执行恶意表达式（CSV Injection）。
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/
+
+/**
+ * 还原导出时为公式注入防护加上的前导单引号。
+ * 只在「单引号后面紧跟公式触发字符」时去掉这一位，用户原文里后面不是触发字符的单引号保持不动。
+ */
+export function restoreCsvFormulaPrefix(value: string): string {
+  if (value.startsWith("'") && FORMULA_TRIGGER.test(value.slice(1))) {
+    return value.slice(1)
+  }
+  return value
+}
+
 /** 转义单个字段。 */
 // 参数 value：单元格原始值（数字按字符串处理）。返回：可安全放进 CSV 行的文本。
 // 规则：含逗号 / 引号 / 换行，或首尾带空白时，用双引号包裹并把内部引号翻倍（RFC 4180）；
 // 首尾空白也要加引号，否则部分解析器会 trim 掉，导致「导出再导入」结果不一致。
+// 公式注入防护：原始值以 = + - @ / 制表符 / 回车开头时，先加前导单引号再走上述引号规则，
+// 使表格工具按纯文本展示而不执行公式；普通值仍保持原有 RFC 4180 转义不变。
 export function csvCell(value: string | number): string {
   // 统一转字符串：数字走 JS 默认格式化（金额调用方已用 centsToYuan 转成定点小数）。
-  const text = String(value)
+  const raw = String(value)
+  // 命中公式触发字符：加前导单引号，强制表格工具按文本处理
+  const text = FORMULA_TRIGGER.test(raw) ? `'${raw}` : raw
   // 命中特殊字符，或首尾存在空白（trim 后与原串不相等）。
   if (NEEDS_QUOTE.test(text) || text !== text.trim()) {
     // 包裹双引号，并把内部每个 " 替换成 ""（CSV 的双引号转义方式）。

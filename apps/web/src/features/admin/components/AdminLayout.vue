@@ -241,8 +241,8 @@ function closeDrawer(): void {
     <aside class="admin-layout__sidebar" aria-label="后台导航">
       <!-- 侧栏顶部品牌区 -->
       <div class="admin-layout__brand">
-        <!-- 系统名称，指明当前处于酒店管理后台 -->
-        <span class="admin-layout__brand-name">酒店管理后台</span>
+        <!-- 系统名称，与全站品牌层级统一 -->
+        <span class="admin-layout__brand-name">酒店管理系统</span>
       </div>
       <!-- 桌面端导航列表：数据、高亮规则与抽屉内导航完全一致 -->
       <nav class="admin-nav" aria-label="后台菜单">
@@ -274,8 +274,8 @@ function closeDrawer(): void {
           >
             菜单
           </ElButton>
-          <!-- 页面标题：取自路由 meta，随导航切换 -->
-          <h1 class="admin-layout__title">{{ currentTitle }}</h1>
+          <!-- 顶栏上下文标识：页面唯一 h1 由各页 PageHeader 提供，此处不再重复标题层级 -->
+          <span class="admin-layout__title" aria-hidden="true">{{ currentTitle }}</span>
         </div>
         <!-- 顶栏右侧：门店上下文、展示币种、当前员工信息与退出登录 -->
         <div class="admin-layout__topbar-right">
@@ -432,12 +432,14 @@ function closeDrawer(): void {
   min-width: 0;
 }
 
-/* 顶栏右半部分：门店、币种、员工、退出按钮横排，不允许被压缩 */
+/* 顶栏右半部分：门店、币种、员工、退出按钮可换行，窄屏不挤压页面 */
 .admin-layout__topbar-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 /* 页面标题：小号正文加粗，超长时单行省略，避免撑破顶栏 */
@@ -455,14 +457,14 @@ function closeDrawer(): void {
   font-size: var(--font-size-body-sm);
 }
 
-/* 门店选择器固定宽度，保证不同门店名长度下顶栏不跳动 */
+/* 门店选择器：弹性宽度，窄屏收缩后由右侧组换行承接 */
 .admin-layout__hotel {
-  width: 160px;
+  width: min(160px, 42vw);
 }
 
-/* 币种选择器固定宽度，三字母币种代码显示紧凑 */
+/* 币种选择器：三字母币种代码显示紧凑，窄屏同步收缩 */
 .admin-layout__currency {
-  width: 132px;
+  width: min(132px, 36vw);
 }
 
 /* 只读门店名：主文本色、小号正文、不换行，避免顶栏高度变化 */
@@ -481,8 +483,8 @@ function closeDrawer(): void {
   overflow-x: auto;
 }
 
-/* 桌面端（≥900px）：显示固定侧栏并隐藏移动端菜单按钮 */
-@media (min-width: 900px) {
+/* 桌面端（≥960px）：显示固定侧栏并隐藏移动端菜单按钮 */
+@media (min-width: 960px) {
   .admin-layout__sidebar {
     display: flex;
   }
@@ -492,8 +494,8 @@ function closeDrawer(): void {
   }
 }
 
-/* 窄屏（≤899px）：顶栏空间紧张，隐藏当前员工文案以优先保留操作按钮 */
-@media (max-width: 899px) {
+/* 窄屏（≤959px）：顶栏空间紧张，隐藏当前员工文案以优先保留操作按钮 */
+@media (max-width: 959px) {
   .admin-layout__user {
     display: none;
   }

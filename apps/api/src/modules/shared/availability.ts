@@ -57,6 +57,12 @@ export interface OccupancyRow extends OverlapRow {
   checked_in_date: string | null
 }
 
+/** 批量可售判定用的候选行：在占用行上补房型 ID，便于一次查询后按房型分组。 */
+interface RoomTypeOccupancyRow extends OccupancyRow {
+  // 该候选预订所属房型
+  room_type_id: string
+}
+
 /** 一条活跃预订的**实际**占用窗口：`[start, endExclusive)`。 */
 // 占用窗口（左闭右开）：start 为第一个被占用的房晚，endExclusive 为第一个不占用的日期
 export interface OccupancyWindow {
@@ -306,6 +312,46 @@ function candidateStays(
 }
 
 /**
+ * 给定可用房量与该房型候选占用窗口，逐晚判断是否每晚都还有余量。
+ * 单房型判定（isRoomTypeAvailable）与批量判定（areRoomTypesAvailable）共用本函数，
+ * 保证两者的售罄 / 边界 / 提前入住 / 逾期未退口径完全一致。
+ */
+function hasCapacityOnEveryNight(
+  // 可实际入住的房间数（分母）
+  capacity: number,
+  // 该房型所有候选预订换算后的实际占用窗口
+  windows: readonly OccupancyWindow[],
+  // 需要检查的房晚列表（含入住日、不含离店日）
+  nights: readonly string[],
+): boolean {
+  // 无供给或无房晚：无意义，保守判不可售
+  if (capacity <= 0 || nights.length === 0) {
+    // 不可售
+    return false
+  }
+  // 逐晚检查需求是否达到供给上限
+  for (const night of nights) {
+    // 该晚已被占用的间数
+    let used = 0
+    // 累加所有落在该晚的占用窗口
+    for (const window of windows) {
+      // 左闭右开重叠判断：start <= night < endExclusive
+      if (window.start <= night && night < window.endExclusive) {
+        // 命中一间，累加
+        used += 1
+      }
+    }
+    // 该晚已全部占满：无需再看其它晚，直接判不可售
+    if (used >= capacity) {
+      // 售罄
+      return false
+    }
+  }
+  // 所有房晚都还有余量
+  return true
+}
+
+/**
  * 房型在本门店、区间内每晚是否都还有可售量。
  * 口径为「可实际入住的房量」：维修中的房间不贡献库存；
  * 需求为该晚落在某个预订的**实际占用窗口**内的记录数
@@ -357,26 +403,123 @@ export function isRoomTypeAvailable(
     excludeReservationId,
     // 逐条换算成实际占用窗口
   ).map((row) => occupancyWindow(row, today))
-  // 逐晚检查需求是否达到供给上限
-  for (const night of nights) {
-    // 该晚已被占用的间数
-    let used = 0
-    // 累加所有落在该晚的占用窗口
-    for (const window of windows) {
-      // 左闭右开重叠判断：start <= night < endExclusive
-      if (window.start <= night && night < window.endExclusive) {
-        // 命中一间，累加
-        used += 1
-      }
-    }
-    // 该晚已全部占满：无需再看其它晚，直接判不可售
-    if (used >= capacity) {
-      // 售罄
-      return false
+  // 与批量判定共用逐晚比较逻辑，保证口径一致
+  return hasCapacityOnEveryNight(capacity, windows, nights)
+}
+
+/**
+ * 批量判定多个房型在本门店、区间内是否可售（门户列表用）。
+ *
+ * 与逐个调用 `isRoomTypeAvailable` 口径完全一致，只是把重复查询按房型集合合并：
+ * - 可用房间数按房型 GROUP BY 一次查询；
+ * - 候选预订按房型 IN (...) 一次查询，再在内存按房型分组并用 `occupancyWindow` 换算；
+ * - 门店时区的「今天」只解析一次（只读一次门店行）。
+ * 所有查询同样带 hotel_id 条件（多酒店隔离），边界日期、维修房排除、
+ * 提前入住 / 逾期未退占用窗口都与单房型判定保持一致。
+ *
+ * @param roomTypeIds 需要判定的房型 ID 列表（可为当前页的多个房型）
+ * @param hotelId 门店（多酒店隔离）
+ * @param checkinDate 区间起点（入住日，含）
+ * @param checkoutDate 区间终点（离店日，不含）
+ * @returns 每个输入房型 ID → 是否可售；无可用房、无房晚都返回 false
+ */
+export function areRoomTypesAvailable(
+  // 当前页需要判定的房型 ID 集合
+  roomTypeIds: readonly string[],
+  // 门店
+  hotelId: string,
+  // 区间起点
+  checkinDate: string,
+  // 区间终点（不含）
+  checkoutDate: string,
+): Map<string, boolean> {
+  // 去重后保持输入顺序：分页列表不会有重复 id，但去重可避免多余占位符
+  const uniqueIds = [...new Set(roomTypeIds)]
+  // 结果表：先全部置为不可售，后续只把可售的改为 true
+  const result = new Map<string, boolean>()
+  for (const id of uniqueIds) {
+    result.set(id, false)
+  }
+  // 空列表：无需查询
+  if (uniqueIds.length === 0) {
+    return result
+  }
+  // 枚举区间内每一晚（与单房型判定相同的边界口径）
+  const nights = nightDates(checkinDate, checkoutDate)
+  // 区间为空（同日或倒置）：保守判全部不可售，不查询数据库
+  if (nights.length === 0) {
+    return result
+  }
+  // 复用同一连接执行分组查询
+  const db = getDb()
+
+  // 1) 供给：一次查询本页所有房型「启用且未维修」的房间数（按房型分组）
+  const capacityPlaceholders = uniqueIds.map(() => '?').join(', ')
+  const capacityRows = db
+    .prepare(
+      `SELECT room_type_id, COUNT(*) AS count
+         FROM rooms
+        WHERE room_type_id IN (${capacityPlaceholders})
+          AND hotel_id = ?
+          AND enabled = 1
+          AND maintenance = 0
+        GROUP BY room_type_id`,
+    )
+    .all(...uniqueIds, hotelId) as unknown as Array<{ room_type_id: string; count: number }>
+  // 房型 ID → 可实际入住房间数（未出现在结果里的房型供给为 0）
+  const capacityByType = new Map<string, number>()
+  for (const row of capacityRows) {
+    capacityByType.set(row.room_type_id, Number(row.count))
+  }
+  // 只对至少有一间可用房的房型继续查预订；无供给的房型直接保持 false
+  const candidateTypeIds = uniqueIds.filter((id) => (capacityByType.get(id) ?? 0) > 0)
+  if (candidateTypeIds.length === 0) {
+    return result
+  }
+
+  // 2) 门店时区的今天：批量只读一次门店行（单房型判定会为每个房型各读一次）
+  const today = hotelToday(hotelId)
+
+  // 3) 需求：一次查出本页所有有供给房型的候选预订（与 candidateStays 同一条粗筛 SQL 口径）
+  const stayPlaceholders = candidateTypeIds.map(() => '?').join(', ')
+  const stayRows = db
+    .prepare(
+      `SELECT room_type_id, status, checkin_date, checkout_date, checked_in_date
+         FROM reservations
+        WHERE room_type_id IN (${stayPlaceholders})
+          AND hotel_id = ?
+          AND status IN ('reserved', 'checked_in')
+          AND (status = 'checked_in' OR (checkin_date < ? AND checkout_date > ?))`,
+    )
+    .all(...candidateTypeIds, hotelId, checkoutDate, checkinDate) as unknown as RoomTypeOccupancyRow[]
+
+  // 按房型分组换算成实际占用窗口：occupancyWindow 与单房型判定同一函数、同一个 today
+  const windowsByType = new Map<string, OccupancyWindow[]>()
+  for (const row of stayRows) {
+    // 该预订的实际占用窗口
+    const window = occupancyWindow(row, today)
+    // 放入对应房型的窗口列表
+    const existing = windowsByType.get(row.room_type_id)
+    if (existing === undefined) {
+      windowsByType.set(row.room_type_id, [window])
+    } else {
+      existing.push(window)
     }
   }
-  // 所有房晚都还有余量
-  return true
+
+  // 4) 逐房型逐晚比较，复用与 isRoomTypeAvailable 完全相同的判定函数
+  for (const typeId of candidateTypeIds) {
+    result.set(
+      typeId,
+      hasCapacityOnEveryNight(
+        capacityByType.get(typeId) ?? 0,
+        windowsByType.get(typeId) ?? [],
+        nights,
+      ),
+    )
+  }
+  // 返回房型 ID → 可售结果
+  return result
 }
 
 /**

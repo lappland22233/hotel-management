@@ -67,6 +67,8 @@ const NEXT_MIGRATION = '007_checked_in_date.sql'
 /** 007 之后还有 008（按门店时区回填实际入住日的 data-fix），同样会连带执行。 */
 // 008 是数据修复迁移，也会被连带执行
 const DATA_FIX_MIGRATION = '008_checked_in_date_timezone.sql'
+/** 008 之后还有 009（限流计数持久化表），升级一路跑到最新同样会执行。 */
+const RATE_LIMIT_MIGRATION = '009_rate_limits.sql'
 
 // 006 迁移行为主测试组
 describe('迁移 006：幂等记录增加门店维度', () => {
@@ -180,7 +182,12 @@ describe('迁移 006：幂等记录增加门店维度', () => {
       import('../src/db/index.ts'),
     ])
     // 升级应补跑 006、007、008（001~005 已记录），顺序严格递增
-    assert.deepEqual(runMigrations(), [NEW_MIGRATION, NEXT_MIGRATION, DATA_FIX_MIGRATION])
+    assert.deepEqual(runMigrations(), [
+      NEW_MIGRATION,
+      NEXT_MIGRATION,
+      DATA_FIX_MIGRATION,
+      RATE_LIMIT_MIGRATION,
+    ])
 
     const db = getDb()
     // 按 key 排序读取升级后的幂等记录，便于逐行断言

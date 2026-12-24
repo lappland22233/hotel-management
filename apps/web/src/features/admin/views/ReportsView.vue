@@ -24,6 +24,10 @@ import { ElButton, ElDatePicker, ElMessage, ElOption, ElSelect } from 'element-p
 
 // 通用异步区块容器：统一承载加载骨架、错误重试与空态三种分支
 import AsyncSection from '@/shared/AsyncSection.vue'
+// 页面头与筛选栏：共享后台骨架
+import PageHeader from '@/shared/PageHeader.vue'
+import FilterBar from '@/shared/FilterBar.vue'
+import FilterField from '@/shared/FilterField.vue'
 // 后端统一错误码枚举：用于把 403 / 400 / 网络异常分别翻译成具体文案
 import { ErrorCode } from '@/shared/api-client'
 // CSV 下载工具：把接口返回的文本包成 Blob 触发浏览器下载
@@ -344,23 +348,14 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
 
 <template>
   <section class="reports">
-    <!-- 页头：标题 + 口径说明，向使用者解释统计范围与货币口径 -->
-    <header class="reports__header">
-      <!-- 页面主标题：明确当前所在功能页为营收报表 -->
-      <h2 class="reports__title">营收报表</h2>
-      <!-- 口径说明：解释「按入住日裁剪」「已取消不计入」「金额以本币记录」三条统计规则 -->
-      <p class="reports__hint">
-        按入住日裁剪的房晚与金额汇总（已取消的预订不计入）；金额以门店本币记录，跨币种仅作估算展示。
-      </p>
-    </header>
+    <PageHeader
+      title="营收报表"
+      hint="按入住日裁剪的房晚与金额汇总（已取消的预订不计入）；金额以门店本币记录，跨币种仅作估算展示。"
+    />
 
     <!-- 筛选条：日期区间、展示币种、门店（仅运维）与刷新/导出操作 -->
-    <div class="surface-card reports__filters">
-      <!-- 日期区间筛选：整体作为 label 提升点击与可访问性 -->
-      <label class="filter filter--range">
-        <!-- 筛选项文字标签：说明该控件用于选择统计的日期区间 -->
-        <span class="filter__label">日期区间</span>
-        <!-- 区间选择器：v-model 绑定 dateRange，value-format 统一为后端需要的 YYYY-MM-DD -->
+    <FilterBar label="报表筛选">
+      <FilterField label="日期区间" wide>
         <ElDatePicker
           v-model="dateRange"
           type="daterange"
@@ -372,20 +367,15 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
           unlink-panels
           aria-label="报表日期区间"
         />
-      </label>
+      </FilterField>
 
-      <!-- 展示币种筛选：留空即跟随报表本币 -->
-      <label class="filter">
-        <!-- 筛选项文字标签：说明该控件用于选择金额的展示币种 -->
-        <span class="filter__label">展示币种</span>
-        <!-- 币种下拉：可清空，清空后 displayCurrency 为空串，目标币种回落为报表本币 -->
+      <FilterField label="展示币种">
         <ElSelect
           v-model="displayCurrency"
           :placeholder="currencyPlaceholder"
           clearable
           aria-label="展示币种"
         >
-          <!-- 遍历可选币种渲染选项；「（本币）」标注由 currencyLabel 统一处理 -->
           <ElOption
             v-for="currency in currencyOptions"
             :key="currency"
@@ -393,20 +383,15 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
             :value="currency"
           />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 门店筛选：仅具备 hotel:manage 权限的运维可见，普通经理固定本店 -->
-      <label v-if="canSwitchHotel" class="filter">
-        <!-- 筛选项文字标签：说明该控件用于切换统计的门店 -->
-        <span class="filter__label">门店</span>
-        <!-- 门店下拉：用 :model-value + @change 单向绑定，切换动作交给 store 统一处理 -->
+      <FilterField v-if="canSwitchHotel" label="门店">
         <ElSelect
           :model-value="currentHotelId() ?? ''"
           placeholder="选择门店"
           aria-label="切换门店"
           @change="handleHotelChange"
         >
-          <!-- 遍历门店仓库中的门店，值用门店 id，展示门店名称 -->
           <ElOption
             v-for="hotel in hotelStore.hotels"
             :key="hotel.id"
@@ -414,20 +399,20 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
             :value="hotel.id"
           />
         </ElSelect>
-      </label>
+      </FilterField>
 
-      <!-- 手动刷新：加载中显示 loading，点击直接调用 load 重新查询 -->
-      <ElButton type="primary" :loading="loading" @click="load">刷新</ElButton>
-      <!-- 导出按钮：导出或加载中均禁用，避免与列表请求竞态、产生重复文件 -->
-      <ElButton
-        :loading="exporting"
-        :disabled="exporting || loading"
-        aria-label="导出当前筛选条件的营收报表 CSV"
-        @click="handleExport"
-      >
-        导出 CSV
-      </ElButton>
-    </div>
+      <template #actions>
+        <ElButton :loading="loading" @click="load">刷新</ElButton>
+        <ElButton
+          :loading="exporting"
+          :disabled="exporting || loading"
+          aria-label="导出当前筛选条件的营收报表 CSV"
+          @click="handleExport"
+        >
+          导出 CSV
+        </ElButton>
+      </template>
+    </FilterBar>
 
     <!-- KPI 卡片区：自适应网格，窄屏自动换行 -->
     <div class="reports__kpis">
@@ -438,7 +423,9 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
         <!-- 数值容器：加载中显示骨架占位，加载完成后渲染格式化金额 -->
         <p class="kpi__value">
           <!-- 加载骨架：以「加载中…」占位，避免金额区域高度塌陷 -->
-          <span v-if="loading" class="kpi__skeleton" role="status">加载中…</span>
+          <span v-if="loading" class="kpi__skeleton" role="status" aria-busy="true">
+            <span class="visually-hidden">加载中…</span>
+          </span>
           <!-- 金额展示：传入本币金额、币种与目标展示币种，estimated 控制「估算」角标 -->
           <MoneyText
             v-else
@@ -459,7 +446,9 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
         <!-- 数值容器：加载中显示骨架，完成后显示带千分位的房晚数 -->
         <p class="kpi__value">
           <!-- 加载骨架占位：与最终数字同高，避免加载完成时布局跳动 -->
-          <span v-if="loading" class="kpi__skeleton" role="status">加载中…</span>
+          <span v-if="loading" class="kpi__skeleton" role="status" aria-busy="true">
+            <span class="visually-hidden">加载中…</span>
+          </span>
           <!-- 房晚数文本：按 zh-CN 加千分位，便于阅读大数字 -->
           <span v-else class="kpi__number">{{ nightsText }}</span>
         </p>
@@ -474,7 +463,9 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
         <!-- 数值容器：加载中显示骨架，完成后显示带千分位的预订数 -->
         <p class="kpi__value">
           <!-- 加载骨架占位：与相邻 KPI 卡片保持等高对齐 -->
-          <span v-if="loading" class="kpi__skeleton" role="status">加载中…</span>
+          <span v-if="loading" class="kpi__skeleton" role="status" aria-busy="true">
+            <span class="visually-hidden">加载中…</span>
+          </span>
           <!-- 预订数文本：已排除取消订单，口径与报表接口一致 -->
           <span v-else class="kpi__number">{{ reservationsText }}</span>
         </p>
@@ -538,53 +529,6 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
   gap: var(--space-4);
 }
 
-/* 页头：标题与说明纵向排列，间距紧凑 */
-.reports__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 页面主标题：复用设计系统的标题字号令牌 */
-.reports__title {
-  font-size: var(--font-size-title);
-}
-
-/* 页头说明文字：弱化颜色与字号，避免与数据争夺注意力 */
-.reports__hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
-/* 筛选条：允许换行，底部对齐使标签与控件基线一致 */
-.reports__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-/* 通用筛选项：纵向排列标签与控件，可随容器伸缩 */
-.filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 150px;
-  flex: 1 1 150px;
-}
-
-/* 日期区间筛选项：占据更大宽度，保证区间选择器可读 */
-.filter--range {
-  flex: 2 1 320px;
-}
-
-/* 筛选项标签：弱化处理，作为控件的辅助说明 */
-.filter__label {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-}
-
 /* KPI 容器：自适应网格，每列最小 220px，窄屏自动减少列数 */
 .reports__kpis {
   display: grid;
@@ -607,10 +551,11 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
   font-weight: 400;
 }
 
-/* KPI 数值区：加大字号与字重，作为卡片的视觉焦点 */
+/* KPI 数值区：使用标题字号与半粗字重，作为卡片的视觉焦点 */
 .kpi__value {
-  font-size: 22px;
-  font-weight: 600;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-snug);
 }
 
 /* 数字使用等宽数字，避免加载前后数值宽度跳动 */
@@ -618,17 +563,35 @@ const reservationsText = computed(() => (report.value?.reservations ?? 0).toLoca
   font-variant-numeric: tabular-nums;
 }
 
-/* 加载骨架：占位块与最终数值尺寸接近，避免内容替换时布局抖动 */
+/* 加载骨架：占位块与最终数值尺寸接近，并以轻微明暗变化表示正在加载 */
 .kpi__skeleton {
   display: inline-block;
   min-width: 88px;
   min-height: 26px;
   border-radius: var(--radius-container);
-  background-color: var(--color-page-bg);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-body-sm);
-  line-height: 26px;
-  padding: 0 var(--space-2);
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-subtle) 0%,
+    var(--color-border) 50%,
+    var(--color-surface-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: kpi-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes kpi-skeleton-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi__skeleton {
+    animation: none;
+  }
 }
 
 /* KPI 脚注：解释数值口径或回显筛选范围 */

@@ -33,7 +33,7 @@ const props = defineProps<{ label?: string }>()
       stroke="currentColor"
       stroke-width="2.5"
       stroke-linejoin="round"
-      fill="var(--color-status-maintenance)"
+      fill="var(--color-danger)"
       fill-opacity="0.08"
     />
     <!-- 锁体 -->
@@ -55,12 +55,7 @@ const props = defineProps<{ label?: string }>()
       stroke-linecap="round"
     />
     <!-- 锁孔 -->
-    <path
-      d="M70 70v6"
-      stroke="var(--color-status-maintenance)"
-      stroke-width="2.5"
-      stroke-linecap="round"
-    />
+    <path d="M70 70v6" stroke="var(--color-danger)" stroke-width="2.5" stroke-linecap="round" />
   </svg>
 </template>
 
@@ -78,6 +73,6 @@ const props = defineProps<{ label?: string }>()
   /* 水平居中 */
   margin: 0 auto;
   /* 图形主色：维护/停用状态色，暗示「此功能当前不可访问」 */
-  color: var(--color-status-maintenance);
+  color: var(--color-danger);
 }
 </style>

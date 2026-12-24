@@ -18,8 +18,11 @@ import { Router } from 'express'
 // z：查询参数校验。
 import { z } from 'zod'
 
+// getAuth：读取当前登录角色，用于限制房态看板的筛选参数。
 // requirePermission：权限码 room:view（前台即可查看房态）。
-import { requirePermission } from '../../http/auth.ts'
+import { getAuth, requirePermission } from '../../http/auth.ts'
+// errors.forbidden：传入当前角色不允许的筛选参数时返回 403，而不是静默忽略。
+import { errors } from '../../http/errors.ts'
 // resolveHotelId：解析门店作用域（房态看板按单门店查询）。
 import { resolveHotelId } from '../../http/scope.ts'
 // parseWith：schema 校验，失败抛 400。
@@ -30,6 +33,9 @@ import { getDb } from '../../db/index.ts'
 import { addDays } from '../../lib/date.ts'
 // RoomStatus / RoomStatusItem：状态字面量联合与对外列表项类型（仅类型导入）。
 import type { RoomStatus, RoomStatusItem } from '../shared/mappers.ts'
+// ROLE_LABELS / StaffRole：角色中文名与角色联合类型，用于按角色限制筛选并生成提示。
+import { ROLE_LABELS } from '../shared/roles.ts'
+import type { StaffRole } from '../shared/roles.ts'
 // hotelToday：门店时区的今天（跨时区门店必须用它，不能用部署机时区）。
 import { hotelToday } from '../shared/availability.ts'
 import {
@@ -77,6 +83,56 @@ const querySchema = z.strictObject({
   ...paginationSchema.shape,
 })
 
+// 房态看板的筛选参数（date / 分页 / hotelId 不属于筛选参数）。
+type RoomStatusFilter = 'roomTypeId' | 'floor' | 'status'
+
+// 筛选参数的检查顺序（固定顺序保证同时传多个越权参数时错误提示稳定）。
+const FILTER_ORDER: readonly RoomStatusFilter[] = ['roomTypeId', 'floor', 'status']
+
+// 各角色允许使用的筛选参数，与 docs/roles-and-permissions.md 的权限矩阵保持一致：
+// - 保洁只按楼层清扫，不能按房型或状态筛选；
+// - 客房服务员可看楼层与状态，但不能按房型筛选；
+// - 前台、经理、运维管理员可使用全部筛选。
+const ROLE_ALLOWED_FILTERS: Record<StaffRole, readonly RoomStatusFilter[]> = {
+  housekeeping: ['floor'],
+  room_attendant: ['floor', 'status'],
+  front_desk: ['roomTypeId', 'floor', 'status'],
+  manager: ['roomTypeId', 'floor', 'status'],
+  ops_admin: ['roomTypeId', 'floor', 'status'],
+}
+
+// 筛选参数的中文名，用于拼装可读的 403 提示。
+const FILTER_LABELS: Record<RoomStatusFilter, string> = {
+  roomTypeId: '房型',
+  floor: '楼层',
+  status: '状态',
+}
+
+/**
+ * 按角色检查筛选参数：传入当前角色不允许的筛选参数时抛 403 FORBIDDEN。
+ * 明确拒绝而不是静默忽略，否则调用方会误以为筛选生效而读到未过滤的数据。
+ */
+function assertRoomStatusFiltersAllowed(
+  role: StaffRole,
+  query: { roomTypeId?: string; floor?: string; status?: RoomStatus },
+): void {
+  // 当前角色允许的筛选集合
+  const allowedFilters = ROLE_ALLOWED_FILTERS[role]
+  // 允许筛选的中文清单：仅楼层 / 楼层、状态 / 房型、楼层、状态
+  const allowedText = allowedFilters.map((filter) => FILTER_LABELS[filter]).join('、')
+  // 逐项检查固定顺序，遇到第一个越权参数即拒绝
+  for (const filter of FILTER_ORDER) {
+    // 未传该参数或角色允许该参数：继续检查下一项
+    if (query[filter] === undefined || allowedFilters.includes(filter)) {
+      continue
+    }
+    // 越权筛选：403 + 中文文案说明当前角色无权使用该筛选以及可用的筛选
+    throw errors.forbidden(
+      `当前角色（${ROLE_LABELS[role]}）无权按${FILTER_LABELS[filter]}筛选房态，仅支持按${allowedText}筛选`,
+    )
+  }
+}
+
 /**
  * 派生表的一行：房间基础信息 + 计算出的房态。
  * 字段名用下划线风格，与 SQL 列别名保持一致，便于直接映射。
@@ -121,6 +177,8 @@ export const adminRoomStatusRouter: Router = Router()
 adminRoomStatusRouter.get('/room-status', requirePermission('room:view'), (req, res) => {
   // 校验查询参数；失败返回 400 与「查询条件有误」的总提示。
   const query = parseWith(querySchema, req.query, '查询条件有误，请检查后重试')
+  // 角色筛选边界：先校验参数形状，再按角色校验筛选权限（越权参数 403，不静默忽略）。
+  assertRoomStatusFiltersAllowed(getAuth(res).staff.role, query)
   // 分页换算：page / pageSize 用于回显，offset 用于 SQL。
   const { page, pageSize, offset } = toPagination(query)
   // 查询日期：房态快照的目标日期（可能是今天，也可能是某天做预测 / 复盘）。

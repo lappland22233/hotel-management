@@ -57,9 +57,9 @@ describe('HBarChart', () => {
         data: [row('高级大床房', 800000)],
         // aria-label 描述整体含义，含房型数与合计
         ariaLabel: '按房型营收条形图：1 个房型，合计 ¥8,000.00',
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 取 svg 根节点
@@ -86,9 +86,9 @@ describe('HBarChart', () => {
         ariaLabel: '按房型营收条形图：3 个房型',
         // 格式化函数给数值加 ¥ 前缀，便于断言右侧标签
         valueFormatter: (value: number) => `¥${value}`,
-      // 结束 props
+        // 结束 props
       },
-    // 结束挂载
+      // 结束挂载
     })
 
     // 断言：标签顺序为 300 → 200 → 100，说明组件内部做了降序排序
@@ -100,10 +100,12 @@ describe('HBarChart', () => {
   // 用例：超过 8 条时保留前 8 条，其余聚合为「其他」并求和
   it('超过 8 条时保留前 8 条，其余聚合为「其他」并求和', () => {
     // 生成 11 条数据（超过 8 条阈值）
-    const data = Array.from({ length: 11 }, (_, index) =>
-      // 数值递减，因此排序后顺序仍是房型1..房型11
-      row(`房型${index + 1}`, 100 * (11 - index)),
-    // 结束数据生成
+    const data = Array.from(
+      { length: 11 },
+      (_, index) =>
+        // 数值递减，因此排序后顺序仍是房型1..房型11
+        row(`房型${index + 1}`, 100 * (11 - index)),
+      // 结束数据生成
     )
     // 挂载组件
     const wrapper = mount(HBarChart, {
@@ -133,7 +135,7 @@ describe('HBarChart', () => {
       '房型7',
       // 房型8（300）
       '房型8',
-    // 结束前 8 行断言
+      // 结束前 8 行断言
     ])
     // 断言：第 9 行为聚合行「其他」
     expect(labels[8]).toBe('其他')

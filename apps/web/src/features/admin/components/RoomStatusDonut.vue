@@ -25,12 +25,17 @@ import DonutChart from './charts/DonutChart.vue'
 import { ROOM_STATUS_COLORS, ROOM_STATUS_ORDER } from './charts/theme-colors'
 
 // 组件属性：当前页各状态计数与当前筛选状态
-const props = defineProps<{
-  /** 当前页各状态的房间数 */
-  counts: Record<RoomStatus, number>
-  /** 当前生效的状态筛选，用于图例高亮与 `aria-pressed` */
-  active?: RoomStatus | ''
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** 当前页各状态的房间数 */
+    counts: Record<RoomStatus, number>
+    /** 当前生效的状态筛选，用于图例高亮与 `aria-pressed` */
+    active?: RoomStatus | ''
+    /** 当前角色能否按状态筛选；保洁不可用时图例仅作说明 */
+    interactive?: boolean
+  }>(),
+  { active: '', interactive: true },
+)
 
 // 组件事件：点击某个状态图例时抛出该状态，交由父组件切换筛选
 const emit = defineEmits<{ select: [status: RoomStatus] }>()
@@ -92,15 +97,20 @@ function select(status: RoomStatus): void {
     <ul class="room-status-donut__legend">
       <!-- 遍历图例项：以状态枚举值作为 key，保证增删时节点稳定 -->
       <li v-for="item in items" :key="item.status">
-        <!-- 图例按钮：点击把该状态作为筛选条件；选中态与 aria-pressed 均由 active 派生 -->
-        <button
-          type="button"
+        <!-- 可交互角色渲染为按钮；无状态筛选权限时退化为纯说明文本 -->
+        <component
+          :is="props.interactive ? 'button' : 'span'"
+          :type="props.interactive ? 'button' : undefined"
           class="room-status-donut__legend-item"
           :class="{ 'room-status-donut__legend-item--active': props.active === item.status }"
-          :aria-pressed="props.active === item.status"
+          :aria-pressed="props.interactive ? props.active === item.status : undefined"
           :data-status="item.status"
-          :aria-label="`按房态「${item.label}」筛选（${item.count.toLocaleString('zh-CN')} 间）`"
-          @click="select(item.status)"
+          :aria-label="
+            props.interactive
+              ? `按房态「${item.label}」筛选（${item.count.toLocaleString('zh-CN')} 间）`
+              : undefined
+          "
+          @click="props.interactive ? select(item.status) : undefined"
         >
           <!-- 颜色圆点：与环形图分片同色，纯装饰故对读屏隐藏 -->
           <span
@@ -112,7 +122,7 @@ function select(status: RoomStatus): void {
           <span class="room-status-donut__label">{{ item.label }}</span>
           <!-- 数量文字：千分位格式化，右对齐便于纵向比较 -->
           <span class="room-status-donut__count">{{ item.count.toLocaleString('zh-CN') }}</span>
-        </button>
+        </component>
       </li>
     </ul>
   </div>
@@ -151,8 +161,16 @@ function select(status: RoomStatus): void {
   color: var(--color-text);
   font: inherit;
   font-size: var(--font-size-body-sm);
-  cursor: pointer;
   text-align: left;
+}
+
+button.room-status-donut__legend-item {
+  cursor: pointer;
+}
+
+button.room-status-donut__legend-item:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 /* 悬停反馈：用页面底色填充，提示该行可点击 */

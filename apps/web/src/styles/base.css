@@ -1,0 +1,160 @@
+/**
+ * 全局基础样式与共享工具类。
+ * 原始值只能来自 tokens.css；本文件不写裸色值。
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--color-page-bg);
+  color: var(--color-text);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body-sm);
+  line-height: var(--line-height-base);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+
+h1 {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* 键盘可见焦点：使用当前场景的焦点色，不依赖浏览器默认蓝框 */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* 页面容器：移动端优先，桌面端限宽居中 */
+.page-container {
+  width: 100%;
+  max-width: var(--container-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+}
+
+@media (min-width: 768px) {
+  .page-container {
+    padding: 0 var(--space-6);
+  }
+}
+
+/* 通用卡片容器：后台数据卡与表单卡的基础表面 */
+.surface-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+
+/* 共享表单布局：替代各弹窗中重复的 .form-grid/.form-hint/.form-error/.form-alert */
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.ui-form-grid__full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 480px) {
+  .ui-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ui-form-hint {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.ui-form-error {
+  margin: var(--space-1) 0 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.ui-form-alert {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-warning);
+  background-color: var(--color-warning-bg);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-body-sm);
+  line-height: 1.5;
+}
+
+.ui-form-alert--info {
+  color: var(--color-info);
+  background-color: var(--color-info-bg);
+  border-color: color-mix(in srgb, var(--color-info) 28%, transparent);
+}
+
+.ui-form-alert--danger {
+  color: var(--color-danger);
+  background-color: var(--color-danger-bg);
+  border-color: color-mix(in srgb, var(--color-danger) 28%, transparent);
+}
+
+/* 视觉隐藏但可被读屏访问 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

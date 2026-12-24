@@ -271,7 +271,7 @@ const xLabels = computed(() => {
 .bar-chart__tick,
 .bar-chart__xlabel {
   fill: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
 }
 
